@@ -12,7 +12,6 @@ const NOT_PORTED: readonly (readonly [command: string, emptyAnswer: unknown])[] 
   ["list_tab_groups", []],
   ["get_throttled_tabs", []],
   ["list_plugin_ui", []],
-  ["get_app_lock_status", { enabled: false, unlocked: true }],
   ["set_insight_panel_open", null],
   // Cut-outs in the page's corner so the tab preview card shows through. A view cannot be clipped
   // the way the old window region was; the preview will be drawn in the overlay instead.

@@ -92,8 +92,32 @@ export class DriftWindow {
   /** What is open in the overlay ("tab-menu", "suggestions", "find"…), or null when it is hidden. */
   overlayKind: string | null = null;
 
+  /** Split view: several pages side by side, each in its own fraction (0-1) of the page area. */
+  private split: { view: WebContentsView; left: number; top: number; width: number; height: number }[] = [];
+
+  get isSplit(): boolean {
+    return this.split.length > 0;
+  }
+
+  /** Shows `panes` side by side in place of whatever page is on screen. */
+  showSplit(panes: { view: WebContentsView; left: number; top: number; width: number; height: number }[]): void {
+    this.show(null);
+    this.clearSplit();
+    this.split = panes;
+    for (const p of panes) this.base.contentView.addChildView(p.view);
+    this.layout();
+    this.raiseOverlay();
+  }
+
+  /** Leaves split view; the caller puts a single page back. */
+  clearSplit(): void {
+    for (const p of this.split) this.base.contentView.removeChildView(p.view);
+    this.split = [];
+  }
+
   /** Puts `view` on screen in place of the current one (null hides the current one). */
   show(view: WebContentsView | null): void {
+    if (this.split.length > 0 && view !== null) this.clearSplit();
     if (this.shown === view) return;
     if (this.shown) this.base.contentView.removeChildView(this.shown);
     this.shown = view;
@@ -123,6 +147,11 @@ export class DriftWindow {
   /** Drops `view` from the window if it is the one on screen. */
   release(view: WebContentsView): void {
     if (this.shown === view) this.show(null);
+    const pane = this.split.findIndex((p) => p.view === view);
+    if (pane >= 0) {
+      this.base.contentView.removeChildView(view);
+      this.split.splice(pane, 1);
+    }
   }
 
   layout(): void {
@@ -136,6 +165,14 @@ export class DriftWindow {
         width: Math.max(0, width - left - right),
         height: Math.max(0, height - top - bottom),
       });
+    }
+    if (this.split.length > 0) {
+      const { top, left, right, bottom } = this.insets;
+      const w = Math.max(0, width - left - right);
+      const h = Math.max(0, height - top - bottom);
+      for (const p of this.split) {
+        p.view.setBounds({ x: Math.round(left + p.left * w), y: Math.round(top + p.top * h), width: Math.round(p.width * w), height: Math.round(p.height * h) });
+      }
     }
   }
 

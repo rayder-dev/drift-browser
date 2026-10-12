@@ -13,6 +13,7 @@ import { installAdblock } from "./adblock";
 import { registerAppearanceCommands } from "./commands/appearance";
 import { ThemesStore } from "./themes/themes";
 import { registerMediaCommands } from "./commands/media";
+import { registerSystemCommands } from "./commands/system";
 import { registerPageIndexCommands } from "./commands/pageIndex";
 import { READING_PANEL_WIDTH, registerReadingCommands } from "./commands/reading";
 import { SavedArticlesStore } from "./reading/articles";
@@ -120,6 +121,7 @@ if (!app.requestSingleInstanceLock()) {
     registerTabFeatureCommands(engine, settings, tabFlags);
     registerSuspensionCommands(engine, () => settings.get(), tabFlags);
     registerMediaCommands(engine);
+    registerSystemCommands(engine, new HiddenLock(profileDir, "app_lock.json"));
     registerReadingCommands(engine, new SavedArticlesStore(profileDir), readingPanelWindows);
     const permissionStore = new PermissionsStore(profileDir);
     installPageProtections(engine, settings, permissionStore);

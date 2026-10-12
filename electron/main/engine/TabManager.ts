@@ -205,6 +205,30 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     this.emit("activated", id, win.id);
   }
 
+  /** Shows several tabs side by side, each in its own fraction (0-1) of the page area. Tabs not listed are hidden. */
+  showSplit(windowId: string, panes: { tabId: string; leftFrac: number; topFrac: number; widthFrac: number; heightFrac: number }[]): void {
+    const win = this.windows.get(windowId);
+    if (!win) return;
+    const views: { view: WebContentsView; left: number; top: number; width: number; height: number }[] = [];
+    for (const p of panes) {
+      const rec = this.tabs.get(p.tabId);
+      if (!rec || rec.windowId !== windowId) continue;
+      if (rec.suspended) this.resume(p.tabId);
+      views.push({ view: rec.view, left: p.leftFrac, top: p.topFrac, width: p.widthFrac, height: p.heightFrac });
+    }
+    if (views.length === 0) return this.clearSplit(windowId);
+    win.showSplit(views);
+  }
+
+  /** Leaves split view: the tab that was active fills the page area again. */
+  clearSplit(windowId: string): void {
+    const win = this.windows.get(windowId);
+    if (!win) return;
+    win.clearSplit();
+    const active = this.active.get(windowId);
+    if (active) this.activate(active);
+  }
+
   /** Closes a tab; `next` is the tab to show afterwards if the closed one was on screen. */
   close(id: string, next?: string): void {
     const rec = this.tabs.get(id);

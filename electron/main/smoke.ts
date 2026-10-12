@@ -749,6 +749,29 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       await call("set_page_theme", { palette: { bgApp: "#17181c", bgPanel: "#26282e", text: "#ecedef", textSecondary: "#9ba0aa", border: "#35373d", accent: "#6c87f5", onAccent: "#ffffff" } });
       await rejects("a palette colour that could escape the stylesheet is refused", call("set_page_theme", { palette: { bgApp: "red; } body{display:none", bgPanel: "#26282e", text: "#ecedef", textSecondary: "#9ba0aa", border: "#35373d", accent: "#6c87f5", onAccent: "#ffffff" } }));
 
+      // Split view: two pages side by side, then back to one.
+      const splitA = (await call("create_tab", { url: srv.url("perm.html") })) as TabInfo;
+      const splitB = (await call("create_tab", { url: srv.url("tall.html") })) as TabInfo;
+      await sleep(1500);
+      const splitWin = engine.windows.get(engine.tabs.windowIdOf(splitA.id)!)!;
+      await call("set_split_panes", { panes: [{ tabId: splitA.id, leftFrac: 0, topFrac: 0, widthFrac: 0.5, heightFrac: 1 }, { tabId: splitB.id, leftFrac: 0.5, topFrac: 0, widthFrac: 0.5, heightFrac: 1 }] });
+      rec("two panes are on screen side by side", splitWin.isSplit);
+      await call("clear_split_panes");
+      rec("leaving split view puts one page back", !splitWin.isSplit && splitWin.pageBounds().width > 0);
+      await call("close_tab", { id: splitA.id });
+      await call("close_tab", { id: splitB.id });
+
+      // The launch password: set, wrong, right, changed, cleared.
+      rec("no launch password to begin with", JSON.stringify(await call("get_app_lock_status")) === JSON.stringify({ enabled: false, unlocked: true }) || ((await call("get_app_lock_status")) as { enabled: boolean }).enabled === false);
+      await call("set_app_lock_password", { next: "open sesame" });
+      const locked = (await call("get_app_lock_status")) as { enabled: boolean; unlocked: boolean };
+      rec("setting a launch password turns the lock on", locked.enabled === true);
+      rec("a wrong password does not open it", (await call("unlock_app", { password: "nope" })) === false);
+      rec("the right password opens it", (await call("unlock_app", { password: "open sesame" })) === true && ((await call("get_app_lock_status")) as { unlocked: boolean }).unlocked === true);
+      await rejects("changing it needs the current password", call("set_app_lock_password", { current: "wrong", next: "x" }));
+      await call("set_app_lock_password", { current: "open sesame", next: "" });
+      rec("clearing it turns the lock off", ((await call("get_app_lock_status")) as { enabled: boolean }).enabled === false);
+
       // Screenshots of a tall page: one picture, and the page in screen-high tiles.
       const tall = (await call("create_tab", { url: srv.url("tall.html") })) as TabInfo;
       await sleep(2500);
