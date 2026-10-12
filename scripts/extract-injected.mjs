@@ -30,13 +30,20 @@ const SCRIPTS = [
   ["translation/pipeline.rs", "WATCH_SCRIPT", "translationWatch"],
   ["translation/pipeline.rs", "PENDING_SCRIPT", "translationPending"],
   ["translation/selection.rs", "SELECTION_SCRIPT", "translationSelection"],
+  // Scripts with a placeholder the app fills in per tab (`__INITIAL_ENABLED__`, `__BLOCK__`).
+  ["dark_mode.rs", "TEMPLATE", "darkMode"],
+  ["autoplay.rs", "TEMPLATE", "autoplay"],
+  ["webrtc.rs", "TEMPLATE", "webrtc"],
+  ["fingerprint.rs", "TEMPLATE", "fingerprint"],
+  // The interpreter for procedural cosmetic filters (:has-text, :xpath, …).
+  ["adblock/procedural.rs", "INTERPRETER", "proceduralInterpreter"],
 ];
 
 let failed = 0;
 for (const [file, name, out] of SCRIPTS) {
   const text = fs.readFileSync(path.join("src-tauri/src", file), "utf8");
   // pub const NAME: &str = r#"…"#;  (any number of #)
-  const m = new RegExp(`pub const ${name}: &str = r(#+)"([\\s\\S]*?)"\\1;`).exec(text);
+  const m = new RegExp(`(?:pub )?const ${name}: &str = r(#+)"([\\s\\S]*?)"\\1;`).exec(text);
   if (!m) {
     console.error(`NOT FOUND ${file} ${name}`);
     failed++;

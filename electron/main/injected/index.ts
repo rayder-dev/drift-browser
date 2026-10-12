@@ -19,8 +19,14 @@ import translationWatch from "./translationWatch.inject.js";
 import cookieBannersUnlock from "./cookieBannersUnlock.inject.js";
 import videoAdsSkip from "./videoAdsSkip.inject.js";
 import youtubeAdsBlock from "./youtubeAdsBlock.inject.js";
+import autoplay from "./autoplay.inject.js";
+import darkMode from "./darkMode.inject.js";
+import fingerprint from "./fingerprint.inject.js";
+import proceduralInterpreter from "./proceduralInterpreter.inject.js";
+import webrtc from "./webrtc.inject.js";
 
 export const INJECTED = {
+  autoplay, darkMode, fingerprint, proceduralInterpreter, webrtc,
   feedsDetect, find, linkStatus, mediaControl, pageIndexExtract, pipInstall, pipSuppress, pipTrigger, suspension, throttle,
   translationCollect, translationPending, translationRevert, translationSample, translationSelection, translationWatch,
   cookieBannersUnlock, videoAdsSkip, youtubeAdsBlock,

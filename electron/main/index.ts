@@ -9,6 +9,7 @@ import { HiddenLock } from "./bookmarks/lock";
 import { BookmarksStore } from "./bookmarks/storage";
 import { registerBookmarkCommands } from "./commands/bookmarks";
 import { INJECTED } from "./injected";
+import { installAdblock } from "./adblock";
 import { brandsScript, drivenUserAgent, installRequestPrivacy } from "./privacy/requestPrivacy";
 import { discardPartialFiles } from "./downloads/safety";
 import { registerImportExportCommands } from "./commands/importExport";
@@ -95,6 +96,9 @@ if (!app.requestSingleInstanceLock()) {
     engine.sessions.onSessionCreated((ses) => ses.setUserAgent(drivenUserAgent(ses.getUserAgent())));
     installRequestPrivacy(engine.requests, () => settings.get());
     engine.scripts.provide("brands", () => brandsScript(app.getVersion()));
+    // The smoke test serves everything from this computer, which no real list blocks: it adds its own rules.
+    const smokeRules = process.env.DRIFT_SMOKE === "1" ? "/seen/adpic.gif$third-party\n127.0.0.1##.smoke-ad\n127.0.0.1###smoke-ad-id" : "";
+    installAdblock(engine, () => settings.get(), path.join(__dirname, "assets", "adblock"), smokeRules);
     // Scripts every web page gets before it loads (more are added as their features are ported).
     engine.scripts.provide("find", () => INJECTED.find);
     engine.scripts.provide("suspension", () => INJECTED.suspension);

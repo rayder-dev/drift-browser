@@ -19,7 +19,13 @@ export interface PageDialog {
 export type ScriptProvider = (ctx: PageContext) => string | null;
 
 /** What a page asked of the browser (`invoke("plugin:page-bridge|report_tab_audio", {...})`). */
-export type BridgeHandler = (ctx: PageContext, args: Record<string, unknown>, from: { isTop: boolean }) => unknown | Promise<unknown>;
+export type BridgeHandler = (ctx: PageContext, args: Record<string, unknown>, from: PageCaller) => unknown | Promise<unknown>;
+
+/** The frame that made a bridge call. `evaluate` runs code in that frame, outside the page's Content-Security-Policy. */
+export interface PageCaller {
+  isTop: boolean;
+  evaluate(expression: string): Promise<void>;
+}
 
 /**
  * Runs first in every document and frame of a tab. It gives the page scripts the one call they
@@ -134,7 +140,14 @@ export class PageScripts {
     let value: unknown;
     try {
       const handler = this.handlers.get(call.cmd);
-      value = handler ? await handler(ctx, call.args && typeof call.args === "object" ? call.args : {}, { isTop: call.isTop === true }) : undefined;
+      const caller: PageCaller = {
+        isTop: call.isTop === true,
+        evaluate: async (expression) => {
+          if (wc.isDestroyed() || !wc.debugger.isAttached()) return;
+          await wc.debugger.sendCommand("Runtime.evaluate", { expression, contextId: params.executionContextId }).catch(() => undefined);
+        },
+      };
+      value = handler ? await handler(ctx, call.args && typeof call.args === "object" ? call.args : {}, caller) : undefined;
     } catch (e) {
       ok = false;
       value = String((e as Error).message ?? e);

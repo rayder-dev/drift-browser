@@ -20,7 +20,6 @@ const NOT_PORTED: readonly (readonly [command: string, emptyAnswer: unknown])[] 
   // the way the old window region was; the preview will be drawn in the overlay instead.
   ["set_content_overlay", null],
   ["save_tab_groups", null],
-  ["get_tab_blocked_count", 0],
   ["set_page_theme", null],
 ];
 

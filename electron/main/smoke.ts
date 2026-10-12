@@ -61,6 +61,13 @@ function startFixtureServer(size: number): Promise<Fixture> {
       res.writeHead(200, { "Content-Type": "text/html" });
       return void res.end('<html><head><title>tall page</title></head><body style="margin:0"><div style="height:3000px;background:linear-gradient(red,blue)"></div></body></html>');
     }
+    if (name === "ads.html") {
+      // A picture from another site (the smoke rules block "localhost") and an element the rules hide.
+      const host = (req.headers.host ?? "").startsWith("127.0.0.1") ? "localhost" : "127.0.0.1";
+      const port = (req.headers.host ?? "").split(":")[1];
+      res.writeHead(200, { "Content-Type": "text/html" });
+      return void res.end(`<html><body><div class="smoke-ad" id="a1">ad</div><div id="smoke-ad-id">ad2</div><div id="plain">hello</div><img src="http://${host}:${port}/seen/adpic.gif"></body></html>`);
+    }
     if (name === "perm.html") {
       res.writeHead(200, { "Content-Type": "text/html" });
       return void res.end("<html><body>permissions</body></html>");
@@ -577,6 +584,38 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       await sleep(2000);
       rec("tracking parameters are cut from the address that opens", engine.tabs.webContentsOf(wire.id)!.getURL().endsWith("tall.html?keep=1"), engine.tabs.webContentsOf(wire.id)!.getURL());
       await call("close_tab", { id: wire.id });
+
+      // Ad blocking: the third-party picture never leaves, the marked elements are hidden, the badge counts.
+      await call("update_settings", { patch: { adblockEnabled: true, adblockAllowlist: [] } });
+      const adTab = (await call("create_tab", { url: srv.url("ads.html") })) as TabInfo;
+      await sleep(2500);
+      const adWc = engine.tabs.webContentsOf(adTab.id)!;
+      const display = (id: string) => adWc.executeJavaScript(`getComputedStyle(document.getElementById(${JSON.stringify(id)})).display`);
+      const seenAd = await (await fetch(srv.url("headers.json"))).json() as Record<string, unknown>;
+      rec("a request the rules block does not leave the browser", !("seen/adpic.gif" in seenAd));
+      rec("the toolbar badge counts it", Number(await call("get_tab_blocked_count", { id: adTab.id })) >= 1, String(await call("get_tab_blocked_count", { id: adTab.id })));
+      rec("the tracker is listed for the tab", ((await call("get_tab_blocked_hosts", { id: adTab.id })) as { host: string }[]).some((h) => h.host === "localhost"));
+      rec("the total and the site statistics grow", Number(await call("get_blocked_count")) >= 1 && ((await call("get_adblock_site_stats")) as { site: string }[]).some((s) => s.site === "127.0.0.1"));
+      rec("an element a class rule hides is hidden", (await display("a1")) === "none", String(await display("a1")));
+      rec("an element an id rule hides is hidden", (await display("smoke-ad-id")) === "none");
+      rec("an ordinary element stays", (await display("plain")) !== "none");
+      // Allowing ads on the site brings everything back.
+      await call("update_settings", { patch: { adblockAllowlist: ["127.0.0.1"] } });
+      seenHeaders.clear();
+      await adWc.reload();
+      await sleep(2500);
+      const seenAd2 = await (await fetch(srv.url("headers.json"))).json() as Record<string, unknown>;
+      rec("on an allowed site the same picture loads", "seen/adpic.gif" in seenAd2);
+      rec("on an allowed site nothing is hidden", (await display("a1")) !== "none");
+      await call("update_settings", { patch: { adblockAllowlist: [], adblockEnabled: false } });
+      seenHeaders.clear();
+      await adWc.reload();
+      await sleep(2500);
+      rec("with blocking off the picture loads", "seen/adpic.gif" in ((await (await fetch(srv.url("headers.json"))).json()) as Record<string, unknown>));
+      await call("update_settings", { patch: { adblockEnabled: true } });
+      await call("clear_adblock_stats");
+      rec("clear_adblock_stats empties the counters", Number(await call("get_blocked_count")) === 0 && ((await call("get_adblock_site_stats")) as unknown[]).length === 0);
+      await call("close_tab", { id: adTab.id });
 
       // Screenshots of a tall page: one picture, and the page in screen-high tiles.
       const tall = (await call("create_tab", { url: srv.url("tall.html") })) as TabInfo;
