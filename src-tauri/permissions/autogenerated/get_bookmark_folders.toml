@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-bookmark-folders"
+description = "Enables the get_bookmark_folders command without any pre-configured scope."
+commands.allow = ["get_bookmark_folders"]
+
+[[permission]]
+identifier = "deny-get-bookmark-folders"
+description = "Denies the get_bookmark_folders command without any pre-configured scope."
+commands.deny = ["get_bookmark_folders"]

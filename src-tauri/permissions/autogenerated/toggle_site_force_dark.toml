@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-toggle-site-force-dark"
+description = "Enables the toggle_site_force_dark command without any pre-configured scope."
+commands.allow = ["toggle_site_force_dark"]
+
+[[permission]]
+identifier = "deny-toggle-site-force-dark"
+description = "Denies the toggle_site_force_dark command without any pre-configured scope."
+commands.deny = ["toggle_site_force_dark"]

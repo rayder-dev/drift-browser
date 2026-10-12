@@ -1,0 +1,393 @@
+:root {
+  /* ---- layout ---- */
+  /* Tabs live inside the titlebar row (see WindowControls.tsx), so there's
+     no separate --tabbar-height row for them. A bookmarks bar row sits below
+     the toolbar. No left inset: the vertical sidebar/icon-rail has been
+     removed entirely — the content webview spans the full window width. */
+  --titlebar-height: 44px;
+  --toolbar-height: 44px;
+  --bookmarks-bar-height: 36px;
+  /* Must equal CHROME_HEIGHT in src-tauri/src/state/browser_state.rs */
+  --chrome-height: calc(
+    var(--titlebar-height) + var(--toolbar-height) + var(--bookmarks-bar-height)
+  );
+
+  /* ---- typography ---- */
+  --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", "Cascadia Code", Consolas, "SFMono-Regular", monospace;
+
+  /* ---- fixed semantic/status colors (NOT theme-dependent) ---- */
+  --status-red: #ec6a5e;
+  --status-yellow: #f4bf4f;
+  --status-green: #61c554;
+  --status-blue: #3454d1;
+  --status-brown: #8a6238;
+  --on-accent: #ffffff;
+
+  /* ---- Custom theme's two colors ---- */
+  /* Set for real by `useTheme` (as inline styles on this same element,
+     which win over these) before first paint whenever Custom is the active
+     theme — these exist only so `[data-theme="custom"]`'s `color-mix()`
+     calls always have *something* valid to read, rather than computing to
+     an invalid value if that ever ran first. Matches `DEFAULT_CUSTOM_COLORS`
+     in lib/theme.ts. */
+  --custom-panel: #26282e;
+  --custom-text: #ecedef;
+
+  /* ---- radii ---- */
+  --radius-window: 0px;
+  --radius-tab: 10px;
+  --radius-button: 8px;
+  --radius-sm: 6px;
+  --radius-pill: 999px;
+  --radius-card: 10px;
+
+  /* ---- motion ---- */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 90ms;
+  --duration-base: 140ms;
+  /* For entrances that cover real distance — a page settling in, a panel
+     arriving. Long enough to be seen, short enough that nothing waits on
+     it. Mirrors DURATION.slow in lib/animations.ts. */
+  --duration-slow: 170ms;
+  --transition-theme: background-color 0.2s ease, color 0.2s ease,
+    border-color 0.2s ease, box-shadow 0.2s ease,
+    scale var(--duration-fast) var(--ease-out);
+}
+
+/* Settings::compactUi — App.tsx stamps this on the chrome root. Each row
+   loses COMPACT_ROW_TRIM_PX (src/lib/chromeMetrics.ts), which Rust's
+   `layout_metrics` subtracts too so the content webview still starts exactly
+   where the chrome ends.
+ *
+ * Deliberately its own block *after* `:root`, not an early close of it: this
+ * override started life spliced into the middle of `:root`, which left every
+ * token declared below it — the radii above all — defined only while compact
+ * mode was on. With them undefined the whole UI lost its rounded corners. */
+[data-compact] {
+  --titlebar-height: 32px;
+  --toolbar-height: 32px;
+  --bookmarks-bar-height: 24px;
+}
+
+/* Baseline feel for every control, on every page (each page imports this
+   file). Before this, most hover states had no transition at all — 142
+   `:hover` rules against 72 transitions across the stylesheets — so
+   highlights snapped on and off, and only 5 controls reacted to being
+   pressed. A click that produces no visible change until the action lands
+   is what makes an interface feel clunky.
+ *
+ * Everything sits inside `:where()`, which has zero specificity: any rule a
+ * component writes for itself wins outright, so controls that already
+ * animate (or deliberately don't) are untouched.
+ *
+ * The press uses the `scale` property, not `transform`: `scale` composes
+ * with a component's own `transform` instead of replacing it, so a button
+ * positioned with `translate()` does not jump when pressed. Released, it
+ * eases back through the same transition. */
+:where(button, a, summary, select, input, textarea, [role="button"], [role="tab"], [role="menuitem"], [role="option"]) {
+  transition-property: background-color, border-color, color, box-shadow, opacity, scale;
+  transition-duration: var(--duration-fast);
+  transition-timing-function: var(--ease-out);
+}
+
+:where(button:not(:disabled), [role="button"]:not([aria-disabled="true"])):active {
+  scale: 0.96;
+}
+
+/* Checkboxes. The native box ticks on instantly and looks different on every
+   platform; this one fills with the accent and draws its tick in, on the
+   same duration and easing as every other control. Inside `:where()` for the
+   same reason as the baseline above: a component that sizes or recolours its
+   own checkbox still wins. The tick is a rotated corner of the pseudo-element
+   rather than an icon, so there is no image to load and it takes the
+   accent's contrast colour on every theme. */
+:where(input[type="checkbox"]) {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid var(--text-tertiary);
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+  transition-property: background-color, border-color, box-shadow, opacity, scale;
+}
+
+:where(input[type="checkbox"])::after {
+  content: "";
+  width: 9px;
+  height: 5px;
+  border: solid var(--on-accent);
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+  /* Hidden by clipping it away from the right, so checking it draws the tick
+     from its short stroke to its long one, as a pen would. */
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 0.01ms linear;
+}
+
+:where(input[type="checkbox"]:checked, input[type="checkbox"]:indeterminate) {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+:where(input[type="checkbox"]:checked)::after {
+  clip-path: inset(0 0 0 0);
+  transition: clip-path 240ms cubic-bezier(0.65, 0, 0.35, 1) 60ms;
+}
+
+:where(input[type="checkbox"]:indeterminate)::after {
+  height: 0;
+  border-width: 0 0 2px 0;
+  transform: none;
+  clip-path: inset(0 0 0 0);
+}
+
+:where(input[type="checkbox"]:hover:not(:disabled):not(:checked)) {
+  border-color: var(--accent);
+}
+
+:where(input[type="checkbox"]:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+:where(input[type="checkbox"]:disabled) {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* A list that settles in rather than appearing all at once: each of the first
+   dozen rows rises a few pixels and fades up, a beat after the one before.
+   Opt in with `data-stagger` on the list. Only the first twelve – a page of
+   hundreds of rows animating together is work for nothing, and nobody looks
+   past the first screen as it arrives. `backwards` fill, so nothing is left
+   transformed once it has landed (a transform would make the row the
+   containing block for anything fixed inside it). Zeroed under
+   prefers-reduced-motion by the block below. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+[data-stagger] > * {
+  animation: rise-in var(--duration-slow) var(--ease-out) backwards;
+}
+[data-stagger] > :nth-child(2) { animation-delay: 22ms; }
+[data-stagger] > :nth-child(3) { animation-delay: 44ms; }
+[data-stagger] > :nth-child(4) { animation-delay: 66ms; }
+[data-stagger] > :nth-child(5) { animation-delay: 88ms; }
+[data-stagger] > :nth-child(6) { animation-delay: 110ms; }
+[data-stagger] > :nth-child(7) { animation-delay: 132ms; }
+[data-stagger] > :nth-child(8) { animation-delay: 154ms; }
+[data-stagger] > :nth-child(9) { animation-delay: 176ms; }
+[data-stagger] > :nth-child(10) { animation-delay: 198ms; }
+[data-stagger] > :nth-child(11) { animation-delay: 220ms; }
+[data-stagger] > :nth-child(12) { animation-delay: 242ms; }
+[data-stagger] > :nth-child(n + 13) { animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-slow: 0ms;
+    --transition-theme: none;
+  }
+
+  :where(button, [role="button"]):active {
+    scale: none;
+  }
+
+  /* Zeroing the duration variables above only reaches rules that use them.
+     Keyframe animations with their own hardcoded (or separately
+     configurable) durations — the spinners, the indeterminate progress
+     bars, the download pulse — kept running regardless, which is exactly
+     the perpetual motion this setting exists to stop. Catching them here
+     rather than per-file means a new animation cannot quietly opt out by
+     forgetting to add its own media query. Individual components may still
+     override this to restore a sensible static appearance; see
+     TabPreview.module.css. */
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* The entrance every one of the browser's own pages uses — history,
+   downloads, bookmarks, settings and the rest, each of which is a document
+   of its own that a tab navigates to. Without it a page arrives at full
+   strength the instant its webview is shown, which reads as a jolt rather
+   than a load.
+ *
+ * Opacity only, deliberately. A `transform` on a page root makes it the
+ * containing block for any `position: fixed` inside it, so a toolbar pinned
+ * to the window would slide with the page for the length of the animation.
+ * Fading has no such side effect.
+ *
+ * Zeroed under prefers-reduced-motion by the block above. */
+@keyframes pageIn {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ================= 3-theme system ================= */
+/* Every themed surface/text/border/accent color comes from these variables —
+   never hardcode a hex value inside a component rule. */
+
+/* ---------- 1. light (default) ---------- */
+[data-theme="light"] {
+  /* What the engine's own controls (the list a <select> drops down, scrollbars
+     it draws itself, date pickers) are drawn in. Unset, they were always the
+     light ones, so a dark theme got a white list. `custom` has no fixed answer
+     and is given one by useTheme from its panel colour. */
+  color-scheme: light;
+  --bg-app: #e3e6ea;
+  --bg-tabbar-hover: #c7ccd5;
+  --bg-panel: #ffffff;
+  --border: #c2c7cf;
+  --border-soft: #d6dae0;
+  --text-primary: #1b1e24;
+  /* Darkened from spec's literal #6C7280 to pass WCAG AA 4.5:1 on --bg-app */
+  --text-secondary: #5b606c;
+  --text-tertiary: #9ba0aa;
+  --accent: #3454d1;
+  --accent-soft: #eaeefc;
+  --accent-line: #b9c4f0;
+  --shadow-tab: 0 -1px 0 rgba(0, 0, 0, 0.02), 0 2px 8px rgba(20, 24, 34, 0.06);
+}
+
+/* ---------- 2. dark ---------- */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #17181c;
+  --bg-tabbar-hover: #2a2d33;
+  --bg-panel: #26282e;
+  --border: #35373d;
+  --border-soft: #2c2e34;
+  --text-primary: #ecedef;
+  --text-secondary: #9ba0aa;
+  --text-tertiary: #6b6f78;
+  --accent: #6c87f5;
+  --accent-soft: #232a45;
+  --accent-line: #4a5baa;
+  --shadow-tab: 0 -1px 0 rgba(0, 0, 0, 0.2), 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+/* ---------- 3. custom ---------- */
+/* Everything but the two colors themselves is derived via `color-mix()` —
+   a button, a border, a secondary text tone all need to exist, they just
+   do not need their own picker. `--custom-panel`/`--custom-text` are set
+   by `useTheme` (see hooks/useTheme.ts and lib/theme.ts).
+
+   `in srgb` rather than `in oklch`/`in lab`: a straight percentage split
+   between two arbitrary user-chosen colors is exactly what a linear RGB
+   mix gives, with no risk of an unfamiliar interpolation space producing a
+   result that looks like neither color the person actually picked. */
+[data-theme="custom"] {
+  color-scheme: var(--custom-color-scheme, dark);
+  --bg-app: color-mix(in srgb, var(--custom-panel) 88%, var(--custom-text) 12%);
+  --bg-tabbar-hover: color-mix(in srgb, var(--custom-panel) 78%, var(--custom-text) 22%);
+  --bg-panel: var(--custom-panel);
+  --border: color-mix(in srgb, var(--custom-panel) 65%, var(--custom-text) 35%);
+  --border-soft: color-mix(in srgb, var(--custom-panel) 80%, var(--custom-text) 20%);
+  --text-primary: var(--custom-text);
+  --text-secondary: color-mix(in srgb, var(--custom-text) 75%, var(--custom-panel) 25%);
+  --text-tertiary: color-mix(in srgb, var(--custom-text) 50%, var(--custom-panel) 50%);
+  /* `--custom-accent` is set only by a preset (or a picked accent) and is
+     otherwise left undefined, so older two-color themes keep the accent
+     derived from their text color. Deliberately not declared on `:root`:
+     a default there would always win over the fallback. */
+  --accent: var(--custom-accent, color-mix(in srgb, var(--custom-text) 80%, var(--custom-panel) 20%));
+  --accent-soft: color-mix(in srgb, var(--custom-panel) 84%, var(--custom-accent, var(--custom-text)) 16%);
+  --accent-line: color-mix(in srgb, var(--custom-panel) 50%, var(--custom-accent, var(--custom-text)) 50%);
+  /* Text on an accent fill. White fails on half of these — a pale accent on
+     a dark theme — while the panel color is by construction the opposite
+     end of the theme from its accent. */
+  --on-accent: var(--custom-panel);
+  --accent-fg: var(--custom-panel);
+  --shadow-tab: 0 -1px 0 rgba(0, 0, 0, 0.15), 0 2px 10px rgba(0, 0, 0, 0.2);
+}
+
+/* The list a <select> drops down is the engine's own popup, outside the page's
+   layout, and takes only a few properties from the page: its colours, given
+   here from the theme so it matches whichever one is on (a custom palette
+   included, where `color-scheme` alone can only say light or dark). */
+select,
+option {
+  background-color: var(--bg-panel);
+  color: var(--text-primary);
+}
+
+option:checked {
+  background-color: var(--accent-soft);
+}
+
+/* ---------- scrollbars ---------- */
+/* One definition for the whole app, themed rather than the platform's own.
+   This block used to be copy-pasted verbatim into all eleven page
+   stylesheets, and `overlay/overlay.css` was the one that never got a copy —
+   so every overlay panel (the media popup, the site-permissions popup) drew
+   Windows' native scrollbar, complete with stepper arrows and a grey trough,
+   inside an otherwise themed panel.
+
+   `scrollbar-color` covers engines that do not implement the WebKit
+   pseudo-elements; both are given so this holds up if the app is ever built
+   against a non-Chromium webview. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-tertiary);
+}
+
+/* No stepper arrows and no corner square — the browser-style overlay
+   scrollbar is a bare thumb. Without these, Chromium falls back to drawing
+   native buttons at each end. */
+::-webkit-scrollbar-button {
+  display: none;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Icons never give up their width to a long label. As flex items they
+   could, and wherever a row's text did not fit -- mostly Russian labels,
+   which run longer than the English ones every row was sized against -- the
+   icon was squeezed to a dot or to nothing ("Открыть во вкладке инкогнито"
+   in the tab menu). */
+svg.lucide {
+  flex-shrink: 0;
+}

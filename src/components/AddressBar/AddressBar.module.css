@@ -1,0 +1,230 @@
+.wrapper {
+  position: relative;
+  flex: 1;
+  /* Enough to read a domain. Without a floor the address bar was the item
+     that shrank when the toolbar ran out of room — down to its icon. */
+  min-width: 160px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 6px 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-app);
+  border: 1px solid transparent;
+  transition: var(--transition-theme);
+}
+
+.wrapper:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.wrapperFocused {
+  background: var(--bg-panel);
+}
+
+.wrapperFocused:hover {
+  background: var(--bg-panel);
+}
+
+/* Sidebar version: the address wraps over two lines on top, the lock and the
+   bar's buttons sit in a third row underneath. */
+.wrapperTall {
+  flex: none;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 4px 6px;
+  height: 94px;
+  padding: 8px 8px 6px 10px;
+  border-radius: var(--radius-button);
+}
+
+.wrapperTall .field {
+  order: 1;
+  flex: 1 0 100%;
+  height: 51px;
+  align-items: flex-start;
+}
+
+.wrapperTall .display {
+  display: block;
+  max-height: 51px;
+  line-height: 17px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.wrapperTall .path {
+  overflow: visible;
+}
+
+.wrapperTall .placeholder {
+  line-height: 17px;
+}
+
+.wrapperTall .input {
+  height: 17px;
+  line-height: 17px;
+}
+
+.wrapperTall .leadingIcon {
+  order: 2;
+  margin-right: auto;
+}
+
+.wrapperTall .iconButton {
+  order: 3;
+}
+
+.leadingIcon {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.leadingIconWarning {
+  color: var(--status-red, #e5484d);
+}
+
+/* The text part of the bar, between the lock and the buttons at the end. The
+   address display and the placeholder are laid over the input inside it, so
+   they end where the buttons begin however many of them there are — they used
+   to be placed from the wrapper's edge with a fixed 34px kept free, and a
+   long address ran under the dark-mode, star and QR buttons. */
+.field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.display {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: baseline;
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.domain {
+  font-weight: 500;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.path {
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.placeholder {
+  position: absolute;
+  left: 0;
+  color: var(--text-tertiary);
+  font-size: 12.5px;
+  pointer-events: none;
+}
+
+.input {
+  flex: 1;
+  height: 100%;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  outline: none;
+  font-size: 12.5px;
+  font-family: var(--font-ui);
+}
+
+/* The global `input:focus-visible` rule in styles/globals.css has higher
+   specificity than the unconditional `.input { outline: none }` above (an
+   element+pseudo-class selector beats a lone class selector), so it was
+   winning back the rectangular outline this is meant to suppress. */
+.input:focus-visible {
+  outline: none;
+}
+
+/* Kept mounted (not unmounted) so focus/blur/typing behave like a normal
+   input at all times — only its own text is hidden behind the styled
+   domain/path overlay while unfocused. */
+.inputHidden {
+  color: transparent;
+  caret-color: transparent;
+}
+
+.input::placeholder {
+  color: transparent;
+}
+
+/* Compact interface: a shorter field, smaller type and smaller icon buttons,
+   to match the 32px toolbar row (theme.css). */
+:global([data-compact]) .wrapper {
+  height: 24px;
+}
+
+:global([data-compact]) .display,
+:global([data-compact]) .placeholder,
+:global([data-compact]) .input {
+  font-size: 11.5px;
+}
+
+:global([data-compact]) .iconButton {
+  width: 18px;
+  height: 18px;
+}
+
+.iconButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-tertiary);
+  transition: var(--transition-theme);
+}
+
+.iconButton:hover {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-secondary);
+}
+
+.iconButtonActive {
+  color: var(--accent);
+}
+
+.iconButtonActive:hover {
+  color: var(--accent);
+}
+
+@keyframes bookmarkPop {
+  0% {
+    transform: scale(0.5);
+  }
+  45% {
+    transform: scale(1.65) rotate(-14deg);
+  }
+  70% {
+    transform: scale(0.85) rotate(8deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.bookmarkPop {
+  transform-origin: center;
+  animation: bookmarkPop 480ms var(--ease-out);
+}

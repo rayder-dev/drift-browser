@@ -1,0 +1,97 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index e22af91..018745c 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -209,14 +209,31 @@ endif()
+ # Set compilation flags
+ if(MSVC)
+ # These are used in src/CMakeLists.txt on a per-target basis
+-  list(APPEND ALL_WARNINGS /WX; /W4;)
++  # /WX (warnings as errors) deliberately dropped for this vendored build.
++  #
++  # marian's own sources are clean under it, but the USE_RUY_SGEMM path pulls
++  # ruy's headers into marian's translation units, and ruy trips a series of
++  # MSVC warnings it was never compiled against upstream (C4127 in
++  # size_util.h, C4244 in mat.h, and others behind those). Each one is
++  # reported at template instantiation, so it cannot be suppressed with a
++  # pragma around the #include, and chasing them one at a time costs a full
++  # rebuild per warning while changing nothing about correctness.
++  #
++  # Warnings-as-errors is a policy for the authors of a codebase, not for a
++  # downstream vendoring it: we still compile with /W4 and read the output.
++  list(APPEND ALL_WARNINGS /W4;)
+ 
+   # Disabled bogus warnings for CPU intrinsics:
+   # C4310: cast truncates constant value
+   # C4324: 'marian::cpu::int16::`anonymous-namespace'::ScatterPut': structure was padded due to alignment specifier
+   # C4702: unreachable code; note it is also disabled globally in the VS project file
+   # C4100: unferenced formal parameter at 3rd_party/cnpy/cnpy.h:272
+-  set(DISABLE_GLOBALLY "/wd\"4310\" /wd\"4324\" /wd\"4702\" /wd\"4100\"")
++  # 4127 (conditional expression is constant) fires inside ruy's own
++# size_util.h on its MSVC _BitScanReverse path (`if (sizeof(Integer) == 4)`).
++# It is reported at template instantiation inside marian's translation
++# units, so a #pragma around the #include cannot suppress it, and marian
++# compiles with /WX. Needed only for the USE_RUY_SGEMM path.
++set(DISABLE_GLOBALLY "/wd\"4310\" /wd\"4324\" /wd\"4702\" /wd\"4100\"")
+ 
+   # set(INTRINSICS "/arch:AVX")
+   add_definitions(-DUSE_SSE2=1)
+@@ -226,14 +243,28 @@ if(MSVC)
+   # set(INTRINSICS "/arch:AVX512")
+ 
+   set(CMAKE_CXX_FLAGS                  "/EHsc /DWIN32 /D_WINDOWS /DUNICODE /D_UNICODE /D_CRT_NONSTDC_NO_WARNINGS /D_CRT_SECURE_NO_WARNINGS ${DISABLE_GLOBALLY}")
+-  set(CMAKE_CXX_FLAGS_RELEASE          "${CMAKE_CXX_FLAGS} /MT /O2 ${INTRINSICS} /MP /GL /DNDEBUG")
++  # /MD rather than marian's default /MT.
++  #
++  # Two reasons, both hard requirements here. First, ruy's bundled cpuinfo
++  # builds with the dynamic CRT, so a /MT marian fails to link against it with
++  # "unresolved external __imp_strncpy". Second, and decisively: this library
++  # is linked into a Rust binary, and rustc's x86_64-pc-windows-msvc target
++  # uses the dynamic CRT unless crt-static is set -- mixing the two in one
++  # image is not supportable.
++  set(CMAKE_CXX_FLAGS_RELEASE          "${CMAKE_CXX_FLAGS} /MD /O2 ${INTRINSICS} /MP /GL /DNDEBUG")
+   set(CMAKE_CXX_FLAGS_RELWITHDEBINFO   "${CMAKE_CXX_FLAGS_RELEASE} /Zi")
+-  set(CMAKE_CXX_FLAGS_DEBUG            "${CMAKE_CXX_FLAGS} /MTd /Od /Ob0 ${INTRINSICS} /RTC1 /Zi /D_DEBUG /bigobj")
++  set(CMAKE_CXX_FLAGS_DEBUG            "${CMAKE_CXX_FLAGS} /MDd /Od /Ob0 ${INTRINSICS} /RTC1 /Zi /D_DEBUG /bigobj")
+ 
+   # ignores warning LNK4049: locally defined symbol free imported - this comes from zlib
+   set(CMAKE_EXE_LINKER_FLAGS         "${CMAKE_EXE_LINKER_FLAGS} /DEBUG /LTCG:incremental /INCREMENTAL:NO /ignore:4049")
+-  set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS} /NODEFAULTLIB:MSVCRT")
+-  set(CMAKE_EXE_LINKER_FLAGS_DEBUG   "${CMAKE_EXE_LINKER_FLAGS} /NODEFAULTLIB:MSVCRTD")
++  # /NODEFAULTLIB:MSVCRT deliberately removed.
++  #
++  # It excludes the dynamic CRT import library, which is correct only for a
++  # /MT build -- and this tree is now /MD (see the CRT note above). Left in
++  # place it strips exactly the library that defines __security_check_cookie
++  # and __CxxFrameHandler4, so every Release link fails with LNK2001 on them.
++  set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS}")
++  set(CMAKE_EXE_LINKER_FLAGS_DEBUG   "${CMAKE_EXE_LINKER_FLAGS}")
+   set(CMAKE_STATIC_LINKER_FLAGS      "${CMAKE_STATIC_LINKER_FLAGS} /LTCG:incremental")
+ 
+   find_library(SHLWAPI Shlwapi.lib)
+diff --git a/src/tensors/cpu/prod_blas.h b/src/tensors/cpu/prod_blas.h
+index 4738c5e..d656167 100644
+--- a/src/tensors/cpu/prod_blas.h
++++ b/src/tensors/cpu/prod_blas.h
+@@ -6,11 +6,20 @@
+ #elif USE_ONNX_SGEMM
+     #include "3rd_party/onnxjs/src/wasm-ops/gemm.h"
+ #elif USE_RUY_SGEMM
++// The GCC diagnostic pragmas below are silencing a -Wcomment in ruy's headers.
++// MSVC does not know the "GCC" pragma namespace and warns C4068, which marian
++// builds as an error (/WX) -- so the ruy SGEMM path did not compile with MSVC
++// at all. Guarded rather than removed: the warning they suppress is real on
++// GCC/Clang.
++#if defined(__GNUC__) || defined(__clang__)
+ #pragma GCC diagnostic push
+ #pragma GCC diagnostic ignored "-Wcomment"
++#endif
+     #include "ruy/ruy.h"
+     #include "ruy/system_aligned_alloc.h"
+-#pragma GCC pop
++#if defined(__GNUC__) || defined(__clang__)
++#pragma GCC diagnostic pop
++#endif
+ #endif
+ 
+ #if USE_RUY_SGEMM

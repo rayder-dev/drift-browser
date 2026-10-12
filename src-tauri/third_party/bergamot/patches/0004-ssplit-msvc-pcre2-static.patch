@@ -1,0 +1,19 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 60e652f..c29b2fd 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -2,6 +2,14 @@ include_directories(ssplit)
+ add_library(ssplit STATIC ssplit/ssplit.cpp ssplit/regex.cpp)
+ target_link_libraries(ssplit ${EXT_LIBS})
+ 
++# PCRE2's headers declare its symbols __declspec(dllimport) on Windows unless
++# PCRE2_STATIC is defined. Linking the static pcre2 without it yields
++# "unresolved external __imp_pcre2_*" at link time. Only relevant for the
++# internal/static PCRE2 path, which is the one we use.
++if(MSVC)
++  target_compile_definitions(ssplit PUBLIC PCRE2_STATIC)
++endif()
++
+ set_target_properties(ssplit PROPERTIES
+   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+   ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remove-bookmarks"
+description = "Enables the remove_bookmarks command without any pre-configured scope."
+commands.allow = ["remove_bookmarks"]
+
+[[permission]]
+identifier = "deny-remove-bookmarks"
+description = "Denies the remove_bookmarks command without any pre-configured scope."
+commands.deny = ["remove_bookmarks"]

@@ -1,0 +1,57 @@
+.titleBar {
+  display: flex;
+  align-items: center;
+  height: var(--titlebar-height);
+  /* A little left of where it was (10px): the first tab sits closer to the
+     window's edge. */
+  padding: 0 4px 0 3px;
+  background: var(--bg-app);
+  flex-shrink: 0;
+  transition: var(--transition-theme);
+}
+
+.dragRegion {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  margin-bottom: 4px;
+}
+
+/* Compact interface: window buttons shrink with the 32px title bar. */
+:global([data-compact]) .button {
+  width: 26px;
+  height: 26px;
+}
+
+.button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-button);
+  color: var(--text-secondary);
+  transition: var(--transition-theme);
+}
+
+.button:hover {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+.closeButton:hover {
+  background: var(--status-red);
+  color: var(--on-accent);
+}

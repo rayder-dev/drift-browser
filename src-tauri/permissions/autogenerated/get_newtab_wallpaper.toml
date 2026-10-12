@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-newtab-wallpaper"
+description = "Enables the get_newtab_wallpaper command without any pre-configured scope."
+commands.allow = ["get_newtab_wallpaper"]
+
+[[permission]]
+identifier = "deny-get-newtab-wallpaper"
+description = "Denies the get_newtab_wallpaper command without any pre-configured scope."
+commands.deny = ["get_newtab_wallpaper"]

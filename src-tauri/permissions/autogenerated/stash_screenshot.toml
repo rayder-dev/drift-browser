@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-stash-screenshot"
+description = "Enables the stash_screenshot command without any pre-configured scope."
+commands.allow = ["stash_screenshot"]
+
+[[permission]]
+identifier = "deny-stash-screenshot"
+description = "Denies the stash_screenshot command without any pre-configured scope."
+commands.deny = ["stash_screenshot"]

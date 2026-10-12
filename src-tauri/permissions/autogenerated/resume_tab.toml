@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resume-tab"
+description = "Enables the resume_tab command without any pre-configured scope."
+commands.allow = ["resume_tab"]
+
+[[permission]]
+identifier = "deny-resume-tab"
+description = "Denies the resume_tab command without any pre-configured scope."
+commands.deny = ["resume_tab"]

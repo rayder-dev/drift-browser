@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-request-site-storage-clear"
+description = "Enables the request_site_storage_clear command without any pre-configured scope."
+commands.allow = ["request_site_storage_clear"]
+
+[[permission]]
+identifier = "deny-request-site-storage-clear"
+description = "Denies the request_site_storage_clear command without any pre-configured scope."
+commands.deny = ["request_site_storage_clear"]

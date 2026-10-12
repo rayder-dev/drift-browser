@@ -1,0 +1,22 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index e53e2d4..c80a334 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -56,10 +56,13 @@ else()
+ endif()
+ 
+ if (MSVC)
+-  string(REPLACE "/MD" "/MT" CMAKE_CXX_FLAGS_DEBUG          ${CMAKE_CXX_FLAGS_DEBUG})
+-  string(REPLACE "/MD" "/MT" CMAKE_CXX_FLAGS_MINSIZEREL     ${CMAKE_CXX_FLAGS_MINSIZEREL})
+-  string(REPLACE "/MD" "/MT" CMAKE_CXX_FLAGS_RELEASE        ${CMAKE_CXX_FLAGS_RELEASE})
+-  string(REPLACE "/MD" "/MT" CMAKE_CXX_FLAGS_RELWITHDEBINFO ${CMAKE_CXX_FLAGS_RELWITHDEBINFO})
++  # Upstream forces the static CRT here unconditionally, and marian's own
++  # CMakeLists hardcodes /MT to match it -- so the whole tree is /MT by design
++  # on MSVC. That does not work for us: this builds into a Rust binary, whose
++  # x86_64-pc-windows-msvc target links the dynamic CRT, and ruy's bundled
++  # cpuinfo is /MD as well. The rewrite is dropped so every target inherits
++  # whatever the top-level build selected (/MD), rather than three
++  # subprojects each asserting their own answer and failing at LNK2038.
+   add_definitions("/wd4267 /wd4244 /wd4305 /Zc:strictStrings /utf-8")
+ endif()
+ 

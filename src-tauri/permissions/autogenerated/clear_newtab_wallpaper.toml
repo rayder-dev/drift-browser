@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-clear-newtab-wallpaper"
+description = "Enables the clear_newtab_wallpaper command without any pre-configured scope."
+commands.allow = ["clear_newtab_wallpaper"]
+
+[[permission]]
+identifier = "deny-clear-newtab-wallpaper"
+description = "Denies the clear_newtab_wallpaper command without any pre-configured scope."
+commands.deny = ["clear_newtab_wallpaper"]

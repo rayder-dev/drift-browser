@@ -1,0 +1,321 @@
+/* One settings group = one card.
+   Sized to its contents: the cards used to be fixed to one height and scroll
+   internally, which is what made a wall of them read as a grid. They are a
+   single column on one page of the sidebar now, with nothing to line up
+   with — so a fixed height would only leave short cards padded out with
+   empty space and long ones scrolling inside a page that already scrolls. */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 16px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  transition: var(--transition-theme);
+}
+
+/* The negative margins let the heading span the card's full width and cover
+   the padding above it, which content would otherwise show through.
+   Not sticky any more: it stuck to the top of whatever was scrolling, and
+   with the card no longer being that, `top: -14px` clipped it against the
+   top edge of the page instead of against its own card. */
+.sectionTitle {
+  margin: -14px -16px 0;
+  padding: 14px 16px 10px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
+
+/* A column of flex items shrinks its children to fit before it grows — rows
+   keep their natural size instead. */
+.section > * {
+  flex-shrink: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+}
+
+.rowLabel {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-primary);
+  /* Lets a long label wrap instead of forcing the row wider than it is —
+     without it a flex item refuses to shrink below its content width, and
+     the overflow was taken out of the control on the right (see the
+     `flex-shrink: 0` note on the controls below). */
+  min-width: 0;
+}
+
+/* The explanatory line under a setting's name. Was repeated as an inline
+   `style={{ fontSize: 11, … }}` on 16 separate rows, which is exactly how
+   the sizes drifted apart in the first place — one class, one size, every
+   row. */
+.rowHint {
+  /* Block, because it is often a <span> inside the label: inline, it ran
+     straight on from the label's last word ("Переводить автоматическиСтраницы
+     на этих языках…"). */
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 400;
+  color: var(--text-tertiary);
+}
+
+.checkbox {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.colorInput {
+  flex-shrink: 0;
+  width: 36px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: 7px;
+  background: none;
+  cursor: pointer;
+}
+
+/* Every control keeps its declared size no matter how long the label beside
+   it is. A flex item defaults to `flex-shrink: 1`, so on the rows with a
+   description ("Show memory & CPU usage", "Force dark mode…", the startup
+   ones) the checkbox was the thing that gave way — rendering visibly
+   narrower than the checkbox on a short single-line row, which is why they
+   didn't match. */
+.checkbox,
+.select,
+.slider {
+  flex-shrink: 0;
+}
+
+.textInput,
+.select {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-soft);
+  /* Opaque, not the old near-transparent `--bg-inset` fallback — Chromium's
+     native option-list popup keys its own background off the `<select>`'s
+     own background-color, and a near-transparent one made it fall back to
+     a plain white popup that swallowed light-on-dark option text (see
+     `SitePermissionsPage.module.css`'s `.kindSelect` for the same fix). */
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.textInput {
+  flex: 1;
+  min-width: 0;
+  max-width: 260px;
+}
+
+.textInput:focus-visible,
+.select:focus-visible {
+  border-color: var(--accent);
+}
+
+.slider {
+  width: 140px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.divider {
+  height: 1px;
+  background: var(--border);
+}
+
+/* --- Buttons and list editors used by the newer cards ---------------- */
+
+.smallButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.smallButton:hover:not(:disabled) {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+.smallButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.buttonPair {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Deletes data and can't be undone, so it reads as an action rather than
+   another neutral control. */
+.dangerButton {
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--status-red);
+  background: transparent;
+  color: var(--status-red);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dangerButton:hover:not(:disabled) {
+  background: var(--status-red);
+  color: var(--on-accent);
+}
+
+.dangerButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.engineList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+
+.engineRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-app);
+}
+
+.engineKeyword {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--accent-soft, var(--bg-tabbar-hover));
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.engineLabel {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.engineRemove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.engineRemove:hover {
+  background: var(--status-red);
+  color: var(--on-accent);
+}
+
+/* Wraps at narrow card widths rather than squeezing the address field to
+   nothing — the template is the longest value here by far. */
+.engineForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+
+.engineForm .textInput {
+  flex: 1 1 140px;
+  max-width: none;
+}
+
+/* Second-level heading inside a card. The cards were merged from sixteen
+   smaller ones, and a fifteen-row card with no internal structure reads as a
+   wall — this marks the boundaries the separate cards used to carry.
+   Deliberately quieter than `.sectionTitle`: sentence case, no uppercasing,
+   no border, so it never competes with the card's own heading. */
+.subTitle {
+  margin-top: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* No gap above the first one — the card heading is already right there. */
+.sectionTitle + .subTitle {
+  margin-top: 0;
+}
+
+/* Chevron that reveals a setting's description (see the Hint component).
+   Sits inline right after the label text, so the label reads as one line
+   with a small affordance rather than a heading over a paragraph. */
+.hintToggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 4px;
+  vertical-align: -3px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.hintToggle:hover {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+.hintChevron {
+  transition: transform var(--duration-fast, 120ms) var(--ease-out);
+}
+
+.hintChevronOpen {
+  transform: rotate(180deg);
+}

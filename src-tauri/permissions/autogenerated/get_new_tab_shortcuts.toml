@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-new-tab-shortcuts"
+description = "Enables the get_new_tab_shortcuts command without any pre-configured scope."
+commands.allow = ["get_new_tab_shortcuts"]
+
+[[permission]]
+identifier = "deny-get-new-tab-shortcuts"
+description = "Denies the get_new_tab_shortcuts command without any pre-configured scope."
+commands.deny = ["get_new_tab_shortcuts"]

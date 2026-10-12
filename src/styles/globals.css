@@ -1,0 +1,47 @@
+@import "./theme.css";
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  overflow: hidden;
+}
+
+#root {
+  border-radius: var(--radius-window);
+  overflow: hidden;
+  /* The chrome webview itself stays transparent so the native content
+     webview underneath shows through wherever this UI doesn't paint. */
+  background: transparent;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible,
+input:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+
+/* A link, text or file held over a tab, the tab strip or the address bar
+   (hooks/useChromeDrop.ts): where it will open if let go. */
+[data-drop-hover] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background-color: var(--accent-soft);
+}

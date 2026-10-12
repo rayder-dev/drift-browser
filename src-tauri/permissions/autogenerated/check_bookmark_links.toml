@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-check-bookmark-links"
+description = "Enables the check_bookmark_links command without any pre-configured scope."
+commands.allow = ["check_bookmark_links"]
+
+[[permission]]
+identifier = "deny-check-bookmark-links"
+description = "Denies the check_bookmark_links command without any pre-configured scope."
+commands.deny = ["check_bookmark_links"]

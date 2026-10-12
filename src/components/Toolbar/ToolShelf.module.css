@@ -1,0 +1,68 @@
+/* The panel under the chevron. Drawn by the chrome, over the page (the page is
+   cut away behind it – see ToolShelf.tsx). */
+.panel {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 4px;
+  box-sizing: border-box;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  color: var(--text-primary);
+}
+
+/* A tool carried toward the shelf. */
+.panel[data-drop] {
+  border-color: var(--accent);
+}
+
+.tool {
+  display: inline-flex;
+  cursor: grab;
+}
+
+/* The translator is absent on pages it does not apply to. */
+.tool:empty {
+  display: none;
+}
+
+/* A disabled button swallows pointer events, and with them the press that
+   would start a drag: the wrapper has to receive it instead. */
+.tool > button:disabled {
+  pointer-events: none;
+}
+
+.empty {
+  max-width: 190px;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.ghost {
+  position: fixed;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-button);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  color: var(--text-primary);
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+.ghost[data-over] {
+  border-color: var(--accent);
+  color: var(--accent);
+}

@@ -1,0 +1,272 @@
+.page {
+  min-height: 100%;
+  padding: 32px 24px 60px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.header {
+  width: min(720px, 100%);
+  display: flex;
+  /* Same as the History header: buttons drop to a second line in a narrow
+     window rather than running off the edge. */
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--text-primary);
+  flex: 1;
+}
+
+.clearButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-soft);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  transition: var(--transition-theme);
+}
+
+.clearButton:hover:not(:disabled) {
+  background: var(--bg-tabbar-hover);
+  color: var(--status-red);
+  border-color: var(--status-red);
+}
+
+.clearButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.searchInput {
+  width: 220px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-soft);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.searchInput:focus {
+  border-color: var(--accent);
+}
+
+.sectionLabel {
+  width: min(720px, 100%);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+  margin: 18px 0 6px;
+}
+
+.empty {
+  width: min(720px, 100%);
+  padding: 40px 0;
+  text-align: center;
+  color: var(--text-tertiary);
+  font-size: 13px;
+}
+
+.list {
+  width: min(720px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  transition: background var(--duration-fast) var(--ease-out);
+  /* Plays when a row is actually new — React keys these by download id, so
+     an existing row updating its progress (which happens several times a
+     second) reuses its element and does not re-run this. A download
+     starting while the page is open is the one moment worth marking. */
+  animation: rowIn var(--duration-base) var(--ease-out) backwards;
+}
+
+@keyframes rowIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.row:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.rowIcon {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.rowIcon[data-spinning="true"] {
+  color: var(--accent);
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.rowMain {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.progressTrack {
+  position: relative;
+  height: 2px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.progressFill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  background: var(--accent);
+  border-radius: 2px;
+  animation: indeterminate 1.1s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* `transform`, not `left` — a composited translate instead of a layout and
+   paint on every frame, for a loop that runs the whole length of a
+   download. Matches TabPreview.module.css's copy of this bar. */
+@keyframes indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+.progressFillDeterminate {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--accent);
+  border-radius: 2px;
+  transition: width 0.2s ease-out;
+}
+
+.rowTitle {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rowMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+
+/* A download worth a second look: a program, one dressed as a document, or one
+   fetched over plain http. */
+.risk {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--status-red);
+  color: var(--status-red);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.rowUrl {
+  min-width: 0;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+
+.status[data-state="failed"] {
+  color: var(--status-red);
+}
+
+.status[data-state="cancelled"] {
+  color: var(--text-tertiary);
+}
+
+.status[data-state="inProgress"] {
+  color: var(--accent);
+}
+
+.status[data-state="paused"],
+.status[data-state="interrupted"] {
+  color: var(--status-amber, #d97706);
+}
+
+.rowActions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.actionButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  transition: var(--transition-theme);
+}
+
+.actionButton:hover {
+  background: var(--bg-panel);
+  color: var(--text-primary);
+}

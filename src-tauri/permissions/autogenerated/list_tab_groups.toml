@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-tab-groups"
+description = "Enables the list_tab_groups command without any pre-configured scope."
+commands.allow = ["list_tab_groups"]
+
+[[permission]]
+identifier = "deny-list-tab-groups"
+description = "Denies the list_tab_groups command without any pre-configured scope."
+commands.deny = ["list_tab_groups"]

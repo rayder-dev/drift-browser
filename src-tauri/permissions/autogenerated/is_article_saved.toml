@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-is-article-saved"
+description = "Enables the is_article_saved command without any pre-configured scope."
+commands.allow = ["is_article_saved"]
+
+[[permission]]
+identifier = "deny-is-article-saved"
+description = "Denies the is_article_saved command without any pre-configured scope."
+commands.deny = ["is_article_saved"]

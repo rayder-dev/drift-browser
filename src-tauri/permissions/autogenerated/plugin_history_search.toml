@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plugin-history-search"
+description = "Enables the plugin_history_search command without any pre-configured scope."
+commands.allow = ["plugin_history_search"]
+
+[[permission]]
+identifier = "deny-plugin-history-search"
+description = "Denies the plugin_history_search command without any pre-configured scope."
+commands.deny = ["plugin_history_search"]

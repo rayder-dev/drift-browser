@@ -1,0 +1,197 @@
+/* `display: contents` makes this a transparent wrapper: its children (the
+   row, the drag-expand edge) become direct flex/grid items of whatever
+   layout (pill or list row) the parent tab bar renders around it, so the
+   same TabCard works unmodified inside both HorizontalTabBar's pill and
+   VerticalTabList's row. */
+.cardRoot {
+  display: contents;
+}
+
+.favicon {
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  object-fit: cover;
+}
+
+.incognitoBadge {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.suspendedFavicon {
+  display: inline-flex;
+  flex-shrink: 0;
+  opacity: 0.45;
+  filter: grayscale(60%);
+}
+
+.suspendedBadge {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  margin-left: -6px;
+}
+
+.suspendedTitle {
+  opacity: 0.55;
+}
+
+.muteBadge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-tertiary);
+}
+
+.muteBadge:hover {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+.faviconFallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--on-accent);
+}
+
+.spinner {
+  flex-shrink: 0;
+  /* A little under the icon it stands in for, as the glyph tiles are. */
+  width: calc(var(--tab-icon-size, 16px) - 2px);
+  height: calc(var(--tab-icon-size, 16px) - 2px);
+  color: var(--accent);
+  animation: spin 0.9s linear infinite;
+}
+
+/* Thin sweep along the tab's bottom edge while its page loads. Transform-only
+   so the loop never touches layout; clipped by the bar, not the tab, so the
+   close button and focus ring are left alone. */
+.loadingBar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.loadingBarFill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: var(--accent);
+  border-radius: 2px;
+  animation: tabLoadingSweep 1.1s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes tabLoadingSweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loadingBarFill {
+    animation: none;
+    width: 100%;
+    opacity: 0.5;
+  }
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.expandHandle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  opacity: 0.6;
+  transition: opacity var(--duration-fast) var(--ease-out),
+    background var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--ease-out);
+}
+
+/* `:focus-visible` alongside `:hover` — the handle is dimmed by default,
+   so without it a keyboard user focuses a control they cannot see. */
+.expandHandle:hover,
+.expandHandle:focus-visible {
+  opacity: 1;
+  background: var(--bg-tabbar-hover);
+}
+
+.expandHandle[data-expanded="true"] {
+  transform: rotate(180deg);
+  opacity: 1;
+}
+
+.dragHandleRegion {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 8px;
+  cursor: ns-resize;
+  z-index: 2;
+}
+
+.portalPreview {
+  position: fixed;
+  z-index: 1000;
+  opacity: 0;
+  /* Opens out of its tab, like the dropdowns (see overlay.css). Instant while
+     sweeping across tabs (--preview-anim-ms is 0 then). */
+  transform: translateY(-8px) scale(0.9, 0.62);
+  transform-origin: 24px 0;
+  pointer-events: none;
+  border-radius: var(--radius-card);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  /* Closing is instant. The card's notch in the native page webview is
+     released the moment the preview closes, so a card fading out afterwards
+     was drawn under the page and just vanished – the flicker when sweeping
+     across tabs. */
+  transition: none;
+}
+
+.portalPreview[data-expanded="true"] {
+  transition: opacity var(--preview-anim-ms, 200ms) var(--ease-out),
+    transform var(--preview-anim-ms, 200ms) var(--ease-out);
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}

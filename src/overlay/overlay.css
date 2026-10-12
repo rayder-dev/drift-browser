@@ -1,0 +1,59 @@
+@import "../styles/theme.css";
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  overflow: hidden;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+/* Every dropdown in the browser is rendered here — this webview is shown,
+   positioned and raised by Rust (see show_overlay), then this document
+   renders whichever panel was asked for.
+
+   This is a separate native window laid over the browser, and anything that
+   moves inside it is composed with the browser underneath by the system, a
+   frame at a time and not in step with this page: a panel that scaled, slid or
+   staggered its rows in looked uneven on screen however even it was drawn
+   (the page's own frame timing was always smooth; the picture reaching the
+   screen was not). So a panel does the one thing that survives that – it
+   fades in – and nothing in it moves.
+
+   A panel that needs its window resized to fit its text (OverlayApp's
+   GrowToFit) stays invisible until that is done and fades in once it has,
+   so the window is never seen changing size. `data-enter` marks that moment.
+   Quick (--duration-fast): a menu is something to be aimed at, and motion
+   slow enough to admire is motion that has to be waited out. Zeroed with
+   everything else under prefers-reduced-motion by theme.css. */
+#root > * {
+  opacity: 1;
+  transition: opacity var(--duration-fast) var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+#root > [data-genie]:not([data-enter]) {
+  opacity: 0;
+  transition: none;
+}
+
+#root > [data-genie][data-enter] {
+  opacity: 1;
+  transition: opacity var(--duration-base) var(--ease-out);
+}

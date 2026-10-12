@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-content-overlay"
+description = "Enables the set_content_overlay command without any pre-configured scope."
+commands.allow = ["set_content_overlay"]
+
+[[permission]]
+identifier = "deny-set-content-overlay"
+description = "Denies the set_content_overlay command without any pre-configured scope."
+commands.deny = ["set_content_overlay"]

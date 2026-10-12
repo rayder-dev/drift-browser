@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-clear-adblock-stats"
+description = "Enables the clear_adblock_stats command without any pre-configured scope."
+commands.allow = ["clear_adblock_stats"]
+
+[[permission]]
+identifier = "deny-clear-adblock-stats"
+description = "Denies the clear_adblock_stats command without any pre-configured scope."
+commands.deny = ["clear_adblock_stats"]

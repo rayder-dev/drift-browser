@@ -1,0 +1,200 @@
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Three across in the toolbar menu, as many as fit on the settings page. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+}
+
+.card:hover {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.cardSelected,
+.cardSelected:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.cardLabel {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 2px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cardSelected .cardLabel svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+/* The miniature browser. */
+.preview {
+  display: flex;
+  flex-direction: column;
+  height: 52px;
+  border-radius: 7px;
+  overflow: hidden;
+  /* Keeps a white preview visible on a white menu, and a black one on black. */
+  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.28);
+}
+
+.previewStrip {
+  display: flex;
+  align-items: flex-end;
+  height: 12px;
+  padding: 0 6px;
+}
+
+.previewTab {
+  width: 38%;
+  height: 8px;
+  border-radius: 3px 3px 0 0;
+}
+
+.previewBody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 8px;
+}
+
+.previewLine,
+.previewLineShort {
+  height: 3px;
+  border-radius: 2px;
+  opacity: 0.8;
+}
+
+.previewLine {
+  width: 72%;
+}
+
+.previewLineShort {
+  width: 46%;
+  opacity: 0.45;
+}
+
+.previewPill {
+  width: 30%;
+  height: 6px;
+  border-radius: 3px;
+  margin-top: 1px;
+}
+
+/* "Your own colours": folded away, since most people never need it. */
+.own {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 6px;
+}
+
+.ownToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.ownToggle:hover {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+.ownToggleActive {
+  color: var(--accent);
+}
+
+.chevron {
+  display: inline-block;
+  font-size: 15px;
+  line-height: 1;
+  /* The click belongs to the button the arrow sits in, wherever on it. */
+  pointer-events: none;
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.chevron[data-open] {
+  transform: rotate(90deg);
+}
+
+.ownRows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 2px;
+}
+
+.ownRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 8px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+/* A colour chip rather than the platform's bordered button with a tiny
+   swatch inside it, which read as an empty rectangle. */
+.colorInput {
+  width: 30px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: none;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px var(--border-soft);
+  overflow: hidden;
+}
+
+.colorInput::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.colorInput::-webkit-color-swatch {
+  border: none;
+  border-radius: var(--radius-pill);
+}
+
+.colorInput:hover {
+  box-shadow: 0 0 0 1px var(--accent-line);
+}

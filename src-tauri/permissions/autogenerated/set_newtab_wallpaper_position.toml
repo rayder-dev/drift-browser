@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-newtab-wallpaper-position"
+description = "Enables the set_newtab_wallpaper_position command without any pre-configured scope."
+commands.allow = ["set_newtab_wallpaper_position"]
+
+[[permission]]
+identifier = "deny-set-newtab-wallpaper-position"
+description = "Denies the set_newtab_wallpaper_position command without any pre-configured scope."
+commands.deny = ["set_newtab_wallpaper_position"]

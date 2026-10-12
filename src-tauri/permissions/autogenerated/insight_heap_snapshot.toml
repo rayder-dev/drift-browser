@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-insight-heap-snapshot"
+description = "Enables the insight_heap_snapshot command without any pre-configured scope."
+commands.allow = ["insight_heap_snapshot"]
+
+[[permission]]
+identifier = "deny-insight-heap-snapshot"
+description = "Denies the insight_heap_snapshot command without any pre-configured scope."
+commands.deny = ["insight_heap_snapshot"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-restore-profile-avatar"
+description = "Enables the restore_profile_avatar command without any pre-configured scope."
+commands.allow = ["restore_profile_avatar"]
+
+[[permission]]
+identifier = "deny-restore-profile-avatar"
+description = "Denies the restore_profile_avatar command without any pre-configured scope."
+commands.deny = ["restore_profile_avatar"]

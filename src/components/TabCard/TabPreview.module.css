@@ -1,0 +1,212 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+}
+
+/* The card's parts come in one after another behind the card itself: picture,
+   then title, then the figures. Tied to the card being shown rather than to it
+   being created, because the card stays in the page between hovers and a
+   plain entrance animation would only ever play the first time. Every time
+   here is a share of the preview-animation speed, so it is nothing at all
+   while sweeping across the strip (where that is 0) and follows the setting. */
+@keyframes partIn {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+.card[data-visible="true"] > * {
+  animation: partIn calc(var(--preview-anim-ms, 250ms) * 1.1) var(--ease-out) backwards;
+}
+.card[data-visible="true"] > :nth-child(2) {
+  animation-delay: calc(var(--preview-anim-ms, 250ms) * 0.15);
+}
+.card[data-visible="true"] > :nth-child(3) {
+  animation-delay: calc(var(--preview-anim-ms, 250ms) * 0.3);
+}
+.card[data-visible="true"] > :nth-child(4) {
+  animation-delay: calc(var(--preview-anim-ms, 250ms) * 0.42);
+}
+.card[data-visible="true"] > :nth-child(n + 5) {
+  animation-delay: calc(var(--preview-anim-ms, 250ms) * 0.52);
+}
+
+.thumbnailFrame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-app);
+}
+
+/* No blur on the way in: animating `filter` repaints the picture every frame
+   on the main thread, which is what made opening a preview stutter. Opacity
+   and a hair of scale are composited, so they run without a single repaint. */
+.thumbnail {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  opacity: 0;
+  transform: scale(1.02);
+  animation: thumbnailIn var(--preview-anim-ms, 250ms) var(--ease-out) forwards;
+}
+
+@keyframes thumbnailIn {
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.thumbnailPlaceholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(160deg, var(--bg-tabbar-hover), var(--bg-app));
+  color: var(--text-tertiary);
+  opacity: 0.9;
+}
+
+.loadingBar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.loadingBarFill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  background: var(--accent);
+  border-radius: 2px;
+  animation: indeterminate 1.1s ease-in-out infinite;
+  /* Promotes the bar to its own compositor layer so the transform below
+     never touches layout. */
+  will-change: transform;
+}
+
+/* Driven by `transform`, not `left`. Animating `left` re-ran layout and
+   paint on every frame of a loop that runs continuously for as long as any
+   tab is loading; a translate is composited and costs nothing per frame. */
+@keyframes indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.metaText {
+  flex: 1;
+  min-width: 0;
+}
+
+.title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.domain {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.memoryRow {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-tertiary);
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+/* Both keyframe animations in this file sit outside the global
+   reduced-motion handling in theme.css: that only zeroes the
+   --duration-* variables, while `thumbnailIn` is driven by the separate
+   user-configurable --preview-anim-ms and `indeterminate` has a hardcoded
+   duration. Honour the OS setting explicitly here — the thumbnail simply
+   appears, and the loading bar holds still rather than looping forever. */
+@media (prefers-reduced-motion: reduce) {
+  .thumbnail {
+    animation: none;
+    opacity: 1;
+    filter: none;
+    transform: none;
+  }
+
+  .loadingBarFill {
+    animation: none;
+    width: 100%;
+    opacity: 0.5;
+  }
+}
+
+/* Shown only while a tab is actually being throttled, so it reads as a state
+   the user can act on rather than a permanent row of chrome. */
+.throttleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.throttleIcon {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.throttleText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.throttleButton {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  transition: var(--transition-theme);
+}
+
+.throttleButton:hover {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}

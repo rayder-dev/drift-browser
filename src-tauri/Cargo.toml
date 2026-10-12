@@ -1,0 +1,242 @@
+[package]
+name = "my-browser"
+version = "0.2.0"
+description = "A Tauri App"
+authors = ["you"]
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "my_browser_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# Selects embedded `frontendDist` assets over `devUrl` (see tauri-macros'
+# `dev: cfg!(not(feature = "custom-protocol"))`) — on by default so a plain
+# `cargo build`/`cargo build --release` (not run through the `tauri` CLI)
+# still produces a binary that runs standalone. `tauri dev` explicitly
+# passes `--no-default-features` to turn this off and load the Vite dev
+# server instead (see the `devUrl`/`beforeDevCommand` pair in tauri.conf.json).
+#
+# This was missing entirely before — every build, dev *and* release, was
+# silently compiled with `dev: true`, so a release binary launched outside
+# `npm run tauri dev` tried to load `http://localhost:1420` and failed with
+# ERR_CONNECTION_REFUSED the instant no Vite server happened to be running.
+default = ["custom-protocol", "translation"]
+custom-protocol = ["tauri/custom-protocol"]
+
+# Offline neural machine translation (Marian NMT via bergamot-translator).
+#
+# **On by default, and meant to stay that way.** Page translation is part of
+# the browser, not an extra: a build without it registers no translation
+# commands at all, so the toolbar button, the language panel and the settings
+# card are all there in the interface and all fail the moment they are used.
+# A browser that ships a feature it cannot perform is worse than one that
+# does not ship it, and the answer chosen here is that it always can.
+#
+# The cost of that decision, stated plainly: this feature links a C++ engine
+# that a plain checkout does not have, so `cargo build` needs it present
+# first. Build it once with third_party/bergamot/fetch-and-build.ps1 (~20
+# minutes, MSVC C++ toolchain, ~2.9 GB of tree) and point BERGAMOT_SRC and
+# BERGAMOT_BUILD at its source and build directories; build.rs says exactly
+# that if they are missing. Somebody who genuinely wants a build without the
+# engine can still pass `--no-default-features --features custom-protocol`,
+# but that is the exception now rather than the default.
+translation = ["dep:thiserror", "dep:whatlang"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+# Drives third_party/bergamot/engine's CMakeLists under the `translation`
+# feature. Unconditional as a build-dependency because Cargo cannot make one
+# optional on a feature; it is simply unused when the feature is off.
+cmake = "0.1"
+
+[dependencies]
+# "devtools" ships the engine's own web inspector in release builds too. It
+# was left out once to keep it out of the shipped binary; it is in because
+# the Insight panel's "Open Chrome DevTools" button opens exactly that — the
+# full Chromium DevTools for the tab, for what Insight's own panes don't
+# cover. Pages cannot open it themselves; only that button does.
+tauri = { version = "2", features = ["unstable", "devtools"] }
+parking_lot = "0.12"
+# The public suffix list, for telling one site's subdomains from another
+# site (`site_app::same_site`). Already in the tree through `adblock`.
+psl = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+# Media keys (Play/Pause on a keyboard or a headset). These are system-wide
+# hotkeys, not page keystrokes: the browser is usually not focused when
+# somebody reaches for the pause button, which is the entire point of them.
+tauri-plugin-global-shortcut = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# "css-validation" is what makes procedural cosmetic filters work at all:
+# without it the crate has no CSS parser, so `##.item:has-text(Sponsored)` is
+# kept verbatim as a plain CSS selector, emitted into the stylesheet, and
+# silently matches nothing in the browser. With it, those rules are parsed
+# into operators and handed back for `adblock::procedural` to interpret. It
+# also validates `:style()` arguments rather than trusting list text.
+adblock = { version = "0.13.2", default-features = false, features = ["addr", "css-validation", "embedded-domain-resolver", "full-regex-handling"] }
+# Only the features this crate actually uses (time/sync/fs/io for the
+# download manager and the various pollers), rather than "full" — that
+# pulled in tokio's process, signal and net stacks along with everything
+# else, all compiled into the binary for nothing. Dependencies that need
+# more (reqwest's net, for instance) still enable it themselves via feature
+# unification, so narrowing here is subtractive only.
+tokio = { version = "1.53.1", features = [
+    "rt-multi-thread",
+    "macros",
+    "time",
+    "sync",
+    "fs",
+    "io-util",
+    # ffmpeg and yt-dlp run as child processes of a download (`downloads::jobs`).
+    "process",
+] }
+tokio-stream = "0.1"
+# HLS streams that are encrypted with a plain AES-128 key (EXT-X-KEY) are
+# decrypted segment by segment when the playlist is downloaded without ffmpeg
+# (`downloads::hls`). The same RustCrypto family as the backup cipher above.
+aes = "0.8"
+cbc = { version = "0.1", features = ["alloc"] }
+# Fetches HLS segments several at a time, in order (`downloads::jobs`). Already
+# in the tree through reqwest.
+futures-util = "0.3"
+# Unpacks the ffmpeg build fetched on first use (`downloads::tools`). Already
+# in the tree through the updater; named here because that module uses it.
+zip = { version = "4", default-features = false, features = ["deflate"] }
+reqwest = { version = "0.13.4", features = ["json", "stream"] }
+# Structured logging. `log` is the facade every module writes through;
+# `tauri-plugin-log` is the sink, giving level filtering plus a rotating
+# file in the OS log directory so a user-reported bug has an artifact to
+# inspect (stderr alone is only useful while running from a terminal).
+log = "0.4"
+tauri-plugin-log = "2"
+# Password hashing for the hidden-bookmarks lock (`bookmarks::lock`). Both
+# were already in the dependency graph transitively; they are named here
+# because that module uses them directly.
+sha2 = "0.10"
+# Ed25519, to check the signature on an extension release
+# (plugins/signing.rs). Already in the graph through rustls.
+ring = "0.17"
+getrandom = "0.2"
+# Git blob hashes, for checking each downloaded uBlock Origin scriptlet file
+# against the hash GitHub's API lists for it (`adblock::scriptlet_updates`).
+sha1 = "0.10"
+# Scriptlet sources become adblock-rust resources, whose content is base64.
+base64 = "0.22"
+# Encrypted profile backups (`backup`). Both are RustCrypto crates, and both
+# are here rather than hand-rolled for the obvious reason: a backup holding
+# somebody's entire browsing history is not the place to find out that an
+# improvised cipher construction leaks.
+#
+# ChaCha20-Poly1305 is authenticated, so a restore refuses a file that was
+# altered instead of decrypting it into plausible-looking rubbish. Argon2id
+# turns the password into the key deliberately slowly, which is what stops a
+# stolen backup from being brute-forced through a word list.
+chacha20poly1305 = "0.10"
+argon2 = "0.5"
+# The archive inside the encryption is compressed: it is mostly JSON, which
+# gives back most of its size for a few milliseconds.
+flate2 = "1"
+# Error types for the translation engine wrapper. Optional so a build without
+# the `translation` feature does not compile it at all.
+thiserror = { version = "2", optional = true }
+# Page language detection. Pure Rust with no model file, unlike CLD3 (protobuf)
+# or fastText (FFI plus a ~1 MB model) -- page-level detection has plenty of
+# text to work with, so the simple option is the right one.
+whatlang = { version = "0.18", optional = true }
+tauri-plugin-single-instance = "2"
+# Self-update. A browser opens hostile content every day, so the ability to
+# ship a fix is part of the product rather than an extra: without this, every
+# security fix reaches a user only if they rebuild from source themselves.
+#
+# Signature verification is not optional and cannot be turned off — the plugin
+# refuses any bundle whose signature does not match `plugins.updater.pubkey`
+# in tauri.conf.json, so a compromised or impersonated endpoint still cannot
+# install anything. See docs/UPDATER.md for the two values that have to be
+# supplied before this does anything at all.
+tauri-plugin-updater = "2"
+
+[dev-dependencies]
+# Tests that exercise the on-disk stores (atomic_file, downloads, session)
+# need a real, isolated directory per test rather than a shared fixture.
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "fs", "io-util"] }
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.38.2"
+windows = { version = "0.61.3", features = [
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Memory",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    # Per-tab memory reporting (src/memory.rs): renderer working sets come
+    # from GetProcessMemoryInfo, which needs a handle from OpenProcess.
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+    # Page fullscreen (src/fullscreen.rs): ITaskbarList2::MarkFullscreenWindow
+    # is what actually makes the shell hide the taskbar.
+    "Win32_UI_Shell",
+    "Win32_System_Com",
+    # Total physical RAM (src/memory.rs's total_system_ram_bytes): the
+    # memory-pressure suspension sweep sizes its threshold off
+    # GlobalMemoryStatusEx rather than a hardcoded figure.
+    "Win32_System_SystemInformation",
+    # "Make Drift the default browser" (src/default_browser.rs): registering
+    # the app under HKCU so Windows will list it as a browser at all.
+    "Win32_System_Registry",
+    # RegCreateKeyExW takes a SECURITY_ATTRIBUTES, so the registry API is
+    # gated behind this too.
+    "Win32_Security",
+    # Default translation target (src/settings/storage.rs): the language to
+    # translate into starts as the one the person already reads their OS in,
+    # via GetUserDefaultLocaleName.
+    "Win32_Globalization",
+    # CNAME uncloaking (src/adblock/cname.rs): DnsQuery_W is the only way to
+    # see the canonical name behind a tracker's first-party-looking subdomain
+    # without shipping a full resolver — WebView2 exposes no hook into its own
+    # DNS path the way Chromium does.
+    "Win32_NetworkManagement_Dns",
+    # The address bar's "Paste and go" (commands/navigation.rs's
+    # read_clipboard_text).
+    "Win32_System_DataExchange",
+    "Win32_System_Ole",
+    # Drops onto the chrome (src/chrome_drop.rs): IDropTarget's methods take
+    # the modifier keys held during the drag.
+    "Win32_System_SystemServices",
+    # The window's Genie animation (src/genie.rs): the taskbar button the
+    # window shrinks into is found through UI Automation, and the animation's
+    # own layered window needs the module handle to register its class.
+    "Win32_UI_Accessibility",
+    "Win32_System_LibraryLoader",
+    # The sync passphrase is sealed on disk (src/secret_store.rs) with DPAPI.
+    "Win32_Security_Cryptography",
+] }
+# `#[implement]` for chrome_drop.rs's IDropTarget expands to paths in this
+# crate; the same version `windows` itself uses.
+windows-core = "0.61"
+# Reads Chrome/Edge history (a SQLite file) for the one-click import.
+rusqlite = { version = "0.40", features = ["bundled"] }
+
+# The debug build is only ever used for `cargo test`. Full debug info for every
+# dependency made target/debug grow past 50 GB; line tables are enough for a
+# test failure's backtrace, and dependencies need none at all.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

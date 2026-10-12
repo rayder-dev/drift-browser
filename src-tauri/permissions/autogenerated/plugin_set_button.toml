@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plugin-set-button"
+description = "Enables the plugin_set_button command without any pre-configured scope."
+commands.allow = ["plugin_set_button"]
+
+[[permission]]
+identifier = "deny-plugin-set-button"
+description = "Denies the plugin_set_button command without any pre-configured scope."
+commands.deny = ["plugin_set_button"]

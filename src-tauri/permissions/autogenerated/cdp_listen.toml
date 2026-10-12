@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cdp-listen"
+description = "Enables the cdp_listen command without any pre-configured scope."
+commands.allow = ["cdp_listen"]
+
+[[permission]]
+identifier = "deny-cdp-listen"
+description = "Denies the cdp_listen command without any pre-configured scope."
+commands.deny = ["cdp_listen"]

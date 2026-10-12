@@ -1,0 +1,16 @@
+# Where the prebuilt Marian/bergamot translation engine lives on this machine.
+#
+# build.rs looks these up rather than guessing, because the tree has to sit
+# outside the project (a deep path blows Windows' MAX_PATH during the C++
+# build) and so its location is a property of the machine, not the repository
+# — see third_party/bergamot/README.md.
+#
+# Set here so `npm run release:translation` is the only thing to remember. If
+# C:/tmp is ever cleaned out, the build stops with build.rs's own message
+# telling you to re-run fetch-and-build.ps1; nothing silently degrades.
+#
+# Only read when the `translation` feature is on. A build without it ignores
+# these entirely.
+[env]
+BERGAMOT_SRC = "C:/tmp/bg"
+BERGAMOT_BUILD = "C:/tmp/bg/build3"

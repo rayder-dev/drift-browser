@@ -1,0 +1,308 @@
+/* One plugin card. Icon tile, a text column, the actions at the right; on a
+   narrow window the actions drop under the text instead of squeezing it. */
+.card {
+  display: grid;
+  /* Icon and text; the actions sit in their own row at the bottom. Three
+     columns left the text about 100px wide once two cards shared a row, and
+     the badge and buttons ran over it. */
+  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  gap: 4px 16px;
+  align-items: start;
+  /* A folded card with a four-line description: every folded card is this
+     tall, so a row never has one short and one long. */
+  min-height: 236px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-panel);
+  transition: border-color var(--duration-base, 0.15s) var(--ease-out, ease);
+}
+
+.card:hover {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border-soft));
+}
+
+/* Something that can be installed: tinted with the accent so it reads as an
+   offer and not as something already in the browser. */
+.card[data-offer] {
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--border-soft));
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-panel));
+}
+
+.icon {
+  grid-row: 1 / span 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.card[data-off] .icon {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-tertiary);
+}
+
+.main {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 24px;
+}
+
+.name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-tabbar-hover);
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.state::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.state[data-on] {
+  background: color-mix(in srgb, #3fb27f 16%, transparent);
+  color: #3fb27f;
+}
+
+.meta {
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.description {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  /* A line break in a plugin's description (e.g. one line per language) stays a line break. */
+  white-space: pre-line;
+  /* Four lines at most, so the cards keep one size; the whole text is the
+     tooltip. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+
+/* The list of permissions is there to be checked, not read every time, so it
+   stays folded until asked for. */
+.permissions {
+  margin-top: 10px;
+}
+
+.permissionsSummary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.permissionsSummary::-webkit-details-marker {
+  display: none;
+}
+
+.permissionsSummary:hover {
+  color: var(--text-primary);
+}
+
+.permissionsSummary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.chevron {
+  transition: transform var(--duration-base, 0.15s) var(--ease-out, ease);
+}
+
+.permissions[open] .chevron {
+  transform: rotate(90deg);
+}
+
+.permissionList {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.permissionList li {
+  position: relative;
+  padding-left: 16px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.permissionList li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.55em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.8;
+}
+
+.actions {
+  grid-column: 2;
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  /* Bottom row of the card, so the switches of neighbouring cards line up
+     whatever the length of their descriptions. */
+  align-self: end;
+  min-height: 32px;
+  margin-top: 8px;
+}
+
+/* The buttons that go in `actions`. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent, #5b8cff);
+  color: var(--on-accent, #fff);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.button:disabled {
+  opacity: 0.6;
+}
+
+.iconButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.iconButton:hover {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+.iconButton:focus-visible,
+.button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.toggle {
+  position: relative;
+  display: inline-block;
+  width: 36px;
+  height: 20px;
+}
+
+.toggle input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.toggleTrack {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--border-soft);
+  cursor: pointer;
+  transition: background var(--duration-base, 0.15s) var(--ease-out, ease);
+}
+
+.toggleTrack::before {
+  content: "";
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  left: 2px;
+  top: 2px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform var(--duration-base, 0.15s) var(--ease-out, ease);
+}
+
+.toggle input:checked + .toggleTrack {
+  background: var(--accent, #5b8cff);
+}
+
+.toggle input:checked + .toggleTrack::before {
+  transform: translateX(16px);
+}
+
+.toggle input:focus-visible + .toggleTrack {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.spin {
+  animation: pluginSpin 0.8s linear infinite;
+}
+
+@keyframes pluginSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}

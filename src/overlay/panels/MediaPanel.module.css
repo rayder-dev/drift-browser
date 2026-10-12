@@ -1,0 +1,273 @@
+/* The "what is making sound" panel.
+   Laid out here rather than inline because almost everything that makes these
+   controls usable — hover, the range input's track and thumb, focus rings —
+   is a pseudo-element or pseudo-class, which inline styles cannot express.
+   That is why the previous version's slider was a 4px hairline with the
+   browser's default thumb: it was inline-styled, so it got whatever the
+   engine's default was. */
+
+.panel {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 6px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* Hidden, not auto: the window is sized to the content and animated to it,
+     and an auto scrollbar flashed in on every frame of that. It scrolls only
+     once there are more players than fit (data-scroll). */
+  overflow: hidden;
+  scrollbar-width: thin;
+}
+
+.panel[data-scroll] {
+  overflow-y: auto;
+}
+
+.empty {
+  opacity: 0.6;
+  padding: 10px 6px;
+  text-align: center;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 6px;
+  min-width: 0;
+}
+
+.row:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+/* Keeps the expanded controls visually attached to the row they belong to.
+   With several tabs listed, an unattached block of controls floating between
+   two rows genuinely is ambiguous about which one it drives. */
+.rowExpanded {
+  background: none;
+}
+
+/* One solid card per player: the row and its controls share a single
+   background, so opening the controls reads as the same window growing and
+   not as a second box appearing underneath. */
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 6px;
+}
+
+.cardOpen {
+  background: var(--bg-tabbar-hover);
+}
+
+.control {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.control:hover {
+  background: var(--bg-app);
+}
+
+.control[data-active="true"] {
+  color: var(--accent);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.titleText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.titleMuted {
+  opacity: 0.55;
+}
+
+.chevron {
+  transition: transform 120ms ease;
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
+}
+
+/* ------------------------------------------------------------ controls */
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 8px 10px;
+}
+
+
+/* Speed as one segmented control rather than six loose buttons.
+   Equal-width segments filling the panel give each one a target roughly three
+   times the area of the old 11.5px text buttons, and the shared frame makes it
+   read as "pick one of these" instead of six unrelated actions. */
+.segments {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--bg-app);
+}
+
+.segment {
+  height: 26px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  padding: 0;
+}
+
+.segment:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.segmentActive,
+.segmentActive:hover {
+  background: var(--accent);
+  color: var(--bg-app);
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------- slider */
+
+.sliderRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A tall, grabbable slider. The height here is the *hit* area — the visible
+   track is drawn by the pseudo-elements below — because a 4px-tall control is
+   one people miss and then drag the panel instead. */
+.slider {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  margin: 0;
+  background: transparent;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+
+.slider::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 3px;
+  /* Filled portion drawn with a gradient rather than a second element:
+     `::-webkit-slider-runnable-track` cannot have children, and a bare track
+     gives no read on the current level at a glance. The stop is set from JS
+     via the --fill custom property. */
+  background: linear-gradient(
+    to right,
+    var(--accent) 0%,
+    var(--accent) var(--fill, 100%),
+    var(--bg-app) var(--fill, 100%),
+    var(--bg-app) 100%
+  );
+}
+
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 13px;
+  height: 13px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--text-primary);
+  border: none;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 45%);
+}
+
+.slider:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.slider:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* The mute toggle doubles as the slider's zero end, so the two live together
+   rather than the mute button sitting up in the row and the slider down here
+   with no relationship between them. */
+.sliderIcon {
+  composes: control;
+  width: 24px;
+  height: 24px;
+}
+
+.sliderValue {
+  width: 34px;
+  text-align: right;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+/* "Back to normal", shown only when something is actually off-normal. A
+   discoverable reset matters more here than usual: the two settings are
+   per-tab and survive navigation, so a forgotten 0.5x follows the tab around
+   with nothing on screen to explain it. */
+.reset {
+  align-self: flex-start;
+  margin-top: -2px;
+  padding: 3px 7px;
+  border: 1px solid var(--border-soft);
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.75;
+  cursor: pointer;
+}
+
+.reset:hover {
+  opacity: 1;
+  background: var(--bg-app);
+}

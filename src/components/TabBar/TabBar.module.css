@@ -1,0 +1,696 @@
+.tabBar {
+  display: flex;
+  position: relative;
+  align-items: flex-end;
+  gap: 2px;
+  height: 100%;
+  min-width: 0;
+  /* Never the whole titlebar row: what is left of it beside the strip is the
+     window's drag handle (and double-click to maximise), and a strip full of
+     tabs used to take every pixel of it, leaving nothing to move the window
+     by. */
+  max-width: calc(100% - 48px);
+  padding: 0 var(--space-sm, 8px) 0 4px;
+  background: transparent;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabBar::-webkit-scrollbar {
+  display: none;
+}
+
+.tab {
+  display: flex;
+  position: relative;
+  /* Lets the close-button rule below ask how wide this one tab is. */
+  container-type: inline-size;
+  max-width: 200px;
+  /* Settings::min_tab_width, set as an inline variable on the strip — how
+     narrow tabs may get before the strip starts scrolling instead. */
+  min-width: var(--min-tab-width, 100px);
+  flex: 1 1 160px;
+  height: 30px;
+  margin-bottom: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-tab) var(--radius-tab) 0 0;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+  transform-origin: center;
+  /* A grouped tab's ring, in the group's colour (`--group-ring`, set by
+     HorizontalTabBar.tsx). An outline rather than a shadow, so it never
+     competes with the shadows the tab shapes below are drawn with. */
+  outline: 1px solid var(--group-ring, transparent);
+  outline-offset: -1px;
+  /* opacity/scale are driven by Framer Motion (HorizontalTabBar.tsx) — only
+     background/color/box-shadow stay as plain CSS transitions here. */
+  transition: background var(--duration-base) var(--ease-out),
+    color var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out);
+}
+
+.tab:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.tabActive {
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-tab);
+}
+
+.tabActive:hover {
+  background: var(--bg-panel);
+}
+
+.tabDragging {
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+  z-index: 5;
+}
+
+/* `flex` (not just `width`) — `.tab`'s own `flex: 1 1 160px` sets a 160px
+   flex-basis, which wins over a plain `width` in a flex layout whenever the
+   two disagree (`width` only feeds flex-basis when flex-basis is `auto`).
+   Only setting `width: 40px` here left the actual rendered size following
+   the 160px basis instead, so the tab never really shrank to icon size —
+   the row's leftover space then had nothing in it (title hidden below,
+   close/expand buttons dropped in TabCard.tsx for pinned tabs), which is
+   what showed up as a mostly-empty pill with just the favicon adrift in it.
+   `flex: 0 0 <icon size + row padding>` pins the basis directly so there's
+   no leftover space to render oddly in the first place. */
+.tabPinned {
+  flex: 0 0 30px;
+  max-width: 30px;
+  min-width: 0;
+}
+
+.tabPinned .tabTitle {
+  display: none;
+}
+
+.tabPinned .tabRow {
+  padding: 0;
+  justify-content: center;
+}
+
+.tabRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px 0 12px;
+  /* Whatever still does not fit is cut off at this tab's edge rather than
+     drawn over the next one. */
+  overflow: hidden;
+}
+
+.groupHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-tab) var(--radius-tab) 0 0;
+  border: none;
+  background: var(--bg-tabbar-hover);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+/* Compact interface (Settings::compactUi, stamped on the chrome root as
+   `data-compact`): the rows are 12px shorter each (theme.css), and what sits
+   in them shrinks with them – tabs, their text and buttons – so the strip is
+   visibly smaller and not just tighter. The tab shapes with their own heights
+   are brought down the same distance. */
+:global([data-compact]) .tab,
+:global([data-compact]) .groupHeader {
+  height: 24px;
+}
+
+:global([data-compact]) .tabBar[data-tab-shape="capsule"] .tab,
+:global([data-compact]) .tabBar[data-tab-shape="tiles"] .tab,
+:global([data-compact]) .tabBar[data-tab-shape="glass"] .tab {
+  height: 22px;
+}
+
+:global([data-compact]) .tabBar[data-tab-shape="chips"] .tab {
+  height: 20px;
+}
+
+:global([data-compact]) .tabTitle {
+  font-size: 11.5px;
+}
+
+:global([data-compact]) .groupHeader {
+  font-size: 10.5px;
+}
+
+:global([data-compact]) .closeButton {
+  width: 18px;
+  height: 18px;
+}
+
+:global([data-compact]) .newTabButton {
+  width: 22px;
+  height: 22px;
+}
+
+.groupDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.tabTitle {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+.closeButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  opacity: 0;
+  transition: background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out), opacity var(--duration-fast) var(--ease-out);
+}
+
+/* `:focus-visible` is listed alongside `:hover` because the control is
+   `opacity: 0` by default — without it, the close button renders fully
+   invisible at the exact moment a keyboard user has focused it. */
+.tab:hover .closeButton,
+.tabActive .closeButton,
+.closeButton:focus-visible,
+.tab:focus-visible .closeButton {
+  opacity: 1;
+}
+
+/* A narrow tab in the background has no close button, as in Chrome. Hidden
+   by opacity, the button still took 22px of a 100px tab, and titles were cut
+   to two letters. The tab in front keeps its button at any width. */
+@container (max-width: 130px) {
+  [data-close-button="hover"] .tab:not(.tabActive) .closeButton {
+    display: none;
+  }
+}
+
+/* Narrow tabs, down to the 60px the minimum-width setting allows. At the
+   ordinary padding the favicon, the gaps and a 22px close button add up to
+   more than such a tab has, so the row ran past its own edge: the close
+   button landed on the neighbouring tab and the favicon was pushed out of
+   sight, leaving tabs that were just an "X". Below 100px the padding
+   tightens; below 72px the title goes and only the tab in front keeps its
+   close button (as in Chrome), so every tab shows its icon. A middle click
+   still closes the others. */
+@container (max-width: 100px) {
+  .tabRow {
+    gap: 4px;
+    padding: 0 4px 0 8px;
+  }
+}
+
+/* The narrowest tabs (the settings slider stops at 70px): icon only, centred,
+   and exactly as much room as the tab in front needs for its icon, its sound
+   badge and a close button – 15 + 16 + 18 pixels, three small gaps and the
+   padding. Everything keeps its size (`flex-shrink: 0`) so nothing is
+   squeezed over its neighbour, which is how a tab this narrow used to end up
+   with the sound badge sitting on the close button. The close button is a
+   little smaller here so the three fit with air around them. */
+@container (max-width: 84px) {
+  .tabRow {
+    justify-content: center;
+    gap: 3px;
+    padding: 0 3px;
+  }
+
+  .tabRow > * {
+    flex-shrink: 0;
+  }
+
+  .tabTitle {
+    display: none;
+  }
+
+  .closeButton {
+    width: 18px;
+    height: 18px;
+  }
+
+  .tab:not(.tabActive) .closeButton {
+    display: none;
+  }
+}
+
+/* Settings::tab_shape = "parallelogram": slanted sides instead of rounded
+   corners. Cut with `clip-path` rather than skewed with a transform, so the
+   favicon and title stay upright and the click area follows the outline.
+   Each tab overlaps the next by the slant less a small gap, so neighbouring
+   edges run parallel instead of leaving a wedge of strip between them. The
+   row gets more padding on both sides, as the slant eats into the corners
+   where the favicon and close button sit. Pinned tabs stay as they are: an
+   icon-sized parallelogram is mostly corner. */
+.tabBar[data-tab-shape="parallelogram"] {
+  --tab-slant: 10px;
+}
+
+.tabBar[data-tab-shape="parallelogram"] .tab:not(.tabPinned) {
+  border-radius: 0;
+  clip-path: polygon(var(--tab-slant) 0, 100% 0, calc(100% - var(--tab-slant)) 100%, 0 100%);
+  margin-right: calc(4px - var(--tab-slant));
+}
+
+.tabBar[data-tab-shape="parallelogram"] .tab:not(.tabPinned) .tabRow {
+  padding: 0 14px 0 14px;
+}
+
+@container (max-width: 100px) {
+  .tabBar[data-tab-shape="parallelogram"] .tab:not(.tabPinned) .tabRow {
+    padding: 0 11px;
+  }
+}
+
+/* The narrowest slanted tabs. The slant cuts a 10px corner off the top left
+   and the bottom right, so the row needs about that much clear on each side
+   or the icon at one end and the close button at the other poke past the
+   edge. 9px of padding plus slightly smaller parts (14px icon and badge, 16px
+   close button, 2px gaps) keep all three inside a 70px tab. */
+@container (max-width: 84px) {
+  .tabBar[data-tab-shape="parallelogram"] .tab:not(.tabPinned) .tabRow {
+    padding: 0 9px;
+    gap: 2px;
+  }
+
+  .tabBar[data-tab-shape="parallelogram"] .tab:not(.tabPinned) .closeButton {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+/* Settings::tab_shape = "capsule": every corner rounded and the tab lifted
+   off the strip's bottom edge, so tabs read as separate pills rather than
+   folders. The tab in front is outlined with a gradient drawn from the
+   theme's accent (a border-box gradient behind a padding-box fill — CSS
+   borders cannot take a gradient themselves), in place of the shadow that
+   joins a rounded tab to the toolbar below it. */
+.tabBar[data-tab-shape="capsule"] {
+  align-items: center;
+  gap: 4px;
+}
+
+/* The "+" sits on the strip's bottom edge in the other shapes, where tabs
+   hang from it; capsules float in the middle of the row, so the button
+   beside them has to as well. */
+.tabBar[data-tab-shape="capsule"] .newTabButton {
+  align-self: center;
+  margin-bottom: 0;
+}
+
+.tabBar[data-tab-shape="capsule"] .tab {
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+}
+
+.tabBar[data-tab-shape="capsule"] .tabActive {
+  background:
+    linear-gradient(var(--bg-panel), var(--bg-panel)) padding-box,
+    linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--accent) 55%, #ff9a3d),
+        var(--accent),
+        color-mix(in srgb, var(--accent) 55%, #b44bff)
+      )
+      border-box;
+  box-shadow: none;
+}
+
+/* ---- the rest of Settings::tab_shape --------------------------------
+   Each shape is drawn off the strip's `data-tab-shape` attribute alone.
+   Pinned tabs keep their plain icon-sized outline in every shape: at 30px
+   wide, a slant, a notch or a curve is all there is of the tab. */
+
+/* Trapezoid: narrower at the top, neighbours tucked under each other, the
+   tab in front lifted over both. */
+.tabBar[data-tab-shape="trapezoid"] .tab:not(.tabPinned) {
+  border-radius: 0;
+  clip-path: polygon(9px 0, calc(100% - 9px) 0, 100% 100%, 0 100%);
+  margin-right: -8px;
+}
+
+.tabBar[data-tab-shape="trapezoid"] .tab:not(.tabPinned) .tabRow {
+  padding: 0 16px;
+}
+
+/* The same narrow-tab fix as the slanted shape: 16px each side leaves a 70px
+   tab too little room for its three parts. */
+@container (max-width: 84px) {
+  .tabBar[data-tab-shape="trapezoid"] .tab:not(.tabPinned) .tabRow {
+    padding: 0 9px;
+    gap: 2px;
+  }
+}
+
+.tabBar[data-tab-shape="trapezoid"] .tabActive {
+  z-index: 2;
+}
+
+/* Underline: no outline at all — the tab in front is the one underlined. */
+.tabBar[data-tab-shape="underline"] .tab,
+.tabBar[data-tab-shape="underline"] .tabActive,
+.tabBar[data-tab-shape="underline"] .tabActive:hover {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.tabBar[data-tab-shape="underline"] .tab:hover {
+  box-shadow: inset 0 -2px 0 var(--border);
+}
+
+.tabBar[data-tab-shape="underline"] .tabActive,
+.tabBar[data-tab-shape="underline"] .tabActive:hover {
+  box-shadow: inset 0 -2px 0 var(--accent);
+  color: var(--text-primary);
+}
+
+/* Tiles: small framed rectangles standing on the strip, the tab in front
+   filled with the accent. */
+.tabBar[data-tab-shape="tiles"] .tab {
+  height: 26px;
+  margin-bottom: 3px;
+  border: 1px solid var(--border-soft);
+  border-radius: 4px;
+}
+
+.tabBar[data-tab-shape="tiles"] .tabActive,
+.tabBar[data-tab-shape="tiles"] .tabActive:hover {
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg-panel));
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+/* Ear: strongly rounded top, and the tab in front flowing into the toolbar
+   through two concave shoulders drawn just outside its bottom corners. */
+.tabBar[data-tab-shape="ear"] .tab {
+  border-radius: 11px 11px 0 0;
+}
+
+.tabBar[data-tab-shape="ear"] .tab:not(.tabPinned) {
+  margin: 0 5px;
+}
+
+.tabBar[data-tab-shape="ear"] .tabActive {
+  box-shadow: none;
+}
+
+.tabBar[data-tab-shape="ear"] .tabActive::before,
+.tabBar[data-tab-shape="ear"] .tabActive::after,
+.tabBar[data-tab-shape="wave"] .tabActive::before,
+.tabBar[data-tab-shape="wave"] .tabActive::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+}
+
+.tabBar[data-tab-shape="ear"] .tabActive::before,
+.tabBar[data-tab-shape="wave"] .tabActive::before {
+  left: -10px;
+  background: radial-gradient(circle at 0 0, transparent 9.5px, var(--bg-panel) 10px);
+}
+
+.tabBar[data-tab-shape="ear"] .tabActive::after,
+.tabBar[data-tab-shape="wave"] .tabActive::after {
+  right: -10px;
+  background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--bg-panel) 10px);
+}
+
+/* Chips: compact pills only as wide as their title, standing apart. */
+.tabBar[data-tab-shape="chips"] {
+  gap: 4px;
+}
+
+.tabBar[data-tab-shape="chips"] .tab:not(.tabPinned) {
+  flex: 0 1 auto;
+  max-width: 180px;
+}
+
+.tabBar[data-tab-shape="chips"] .tab {
+  height: 24px;
+  margin-bottom: 4px;
+  border-radius: 999px;
+  background: var(--bg-tabbar-hover);
+}
+
+.tabBar[data-tab-shape="chips"] .tabActive,
+.tabBar[data-tab-shape="chips"] .tabActive:hover {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+/* Cut corner: square, the top right corner sliced off, the tab in front
+   lit along its top edge and the cut. */
+.tabBar[data-tab-shape="notched"] .tab:not(.tabPinned) {
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+}
+
+.tabBar[data-tab-shape="notched"] .tab:not(.tabPinned) .tabRow {
+  padding-right: 12px;
+}
+
+@container (max-width: 84px) {
+  .tabBar[data-tab-shape="notched"] .tab:not(.tabPinned) .tabRow {
+    padding-right: 5px;
+  }
+}
+
+.tabBar[data-tab-shape="notched"] .tabActive,
+.tabBar[data-tab-shape="notched"] .tabActive:hover {
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-panel));
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.tabBar[data-tab-shape="notched"] .tabActive:not(.tabPinned)::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: -4.14px;
+  width: 14.14px;
+  height: 3px;
+  background: var(--accent);
+  transform-origin: left top;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+/* Glass: see-through, blurring whatever is behind it, edged with a thin
+   light line; the tab in front a little more solid. */
+.tabBar[data-tab-shape="glass"] .tab {
+  height: 26px;
+  margin-bottom: 3px;
+  border: 1px solid color-mix(in srgb, #ffffff 14%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bg-panel) 30%, transparent);
+  backdrop-filter: blur(12px) saturate(1.4);
+}
+
+.tabBar[data-tab-shape="glass"] .tab:hover {
+  background: color-mix(in srgb, var(--bg-panel) 50%, transparent);
+}
+
+.tabBar[data-tab-shape="glass"] .tabActive,
+.tabBar[data-tab-shape="glass"] .tabActive:hover {
+  background: color-mix(in srgb, var(--bg-panel) 72%, transparent);
+  border-color: color-mix(in srgb, #ffffff 26%, transparent);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+/* Wave: the whole top edge one gentle arch, the tab in front joined to the
+   toolbar through the same shoulders as Ear. */
+.tabBar[data-tab-shape="wave"] .tab {
+  border-radius: 50% 50% 0 0 / 12px 12px 0 0;
+}
+
+.tabBar[data-tab-shape="wave"] .tab:not(.tabPinned) {
+  margin: 0 5px;
+}
+
+.tabBar[data-tab-shape="wave"] .tabActive {
+  box-shadow: none;
+}
+
+/* The size of the icon in a tab (`Favicon` and the loading spinner read it). The
+   rows run from 30px down to 20px, by shape and in the compact interface, and a
+   fixed 16px icon left the shorter ones with half a pixel above and below it: it
+   looked as though it stuck out of the tab. About half the tab's height, never
+   more than 16px. Compact rules come last, and are the more specific, so that
+   they win over the shape's own. */
+.tab {
+  --tab-icon-size: 16px;
+}
+
+.tabBar[data-tab-shape="capsule"] .tab {
+  --tab-icon-size: 15px;
+}
+
+.tabBar[data-tab-shape="tiles"] .tab,
+.tabBar[data-tab-shape="chips"] .tab,
+.tabBar[data-tab-shape="glass"] .tab {
+  --tab-icon-size: 14px;
+}
+
+:global([data-compact]) .tab {
+  --tab-icon-size: 14px;
+}
+
+:global([data-compact]) .tabBar[data-tab-shape="capsule"] .tab,
+:global([data-compact]) .tabBar[data-tab-shape="tiles"] .tab,
+:global([data-compact]) .tabBar[data-tab-shape="chips"] .tab,
+:global([data-compact]) .tabBar[data-tab-shape="glass"] .tab {
+  --tab-icon-size: 12px;
+}
+
+/* The shapes that stand on the strip rather than hang from it keep the
+   buttons beside them in line. */
+.tabBar[data-tab-shape="tiles"] .newTabButton,
+.tabBar[data-tab-shape="chips"] .newTabButton,
+.tabBar[data-tab-shape="glass"] .newTabButton {
+  margin-bottom: 3px;
+}
+
+/* Settings::tab_close_button — "always" keeps it visible on every tab;
+   "never" is handled in TabCard by not rendering the button at all. */
+[data-close-button="always"] .closeButton {
+  opacity: 1;
+}
+
+.closeButton:hover {
+  background: var(--status-red);
+  color: var(--on-accent);
+}
+
+/* Plugin buttons ahead of the first tab: pinned to the visible start of the
+   strip once it scrolls, backed so tabs passing under do not show through. */
+.stripStart {
+  display: flex;
+  align-items: center;
+  align-self: flex-end;
+  position: sticky;
+  left: 0;
+  z-index: 6;
+  flex-shrink: 0;
+  gap: 2px;
+  margin-bottom: 2px;
+  padding-right: 2px;
+}
+
+.stripStart::before {
+  content: "";
+  position: absolute;
+  inset: -4px 0 -4px -4px;
+  z-index: -1;
+  background: var(--bg-app);
+}
+
+.stripStartButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-button);
+  color: var(--text-secondary);
+  transition: var(--transition-theme);
+}
+
+.stripStartButton:hover:not(:disabled) {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+/* The button of a plugin whose page is the open tab: drawn like the toolbar's
+   buttons that are on. */
+.stripStartButton[data-active] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.stripStartButton:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.newTabButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-end;
+  /* Pinned to the visible end of the strip once it scrolls, rather than
+     scrolling away with the last tab. Backed by `::before` below so tabs
+     passing under it don't show through. */
+  position: sticky;
+  right: 0;
+  z-index: 6;
+  background: transparent;
+  width: 26px;
+  height: 26px;
+  margin-bottom: 2px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--radius-button);
+  color: var(--text-secondary);
+  transition: var(--transition-theme);
+}
+
+/* A square backing behind the sticky button, out over the strip's own 8px
+   padding: the button is rounded, and tabs scrolling past showed through its
+   corners and the padding beside it. */
+.newTabButton::before {
+  content: "";
+  position: absolute;
+  inset: -4px -8px -4px 0;
+  z-index: -1;
+  background: var(--bg-app);
+}
+
+.newTabButton:hover {
+  color: var(--text-primary);
+}
+
+/* The hover tint, drawn over the backing above (both sit behind the icon, in
+   the button's own stacking context, where the button's background itself
+   would be painted underneath them). */
+.newTabButton:hover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--bg-tabbar-hover);
+}

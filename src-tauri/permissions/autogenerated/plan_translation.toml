@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plan-translation"
+description = "Enables the plan_translation command without any pre-configured scope."
+commands.allow = ["plan_translation"]
+
+[[permission]]
+identifier = "deny-plan-translation"
+description = "Denies the plan_translation command without any pre-configured scope."
+commands.deny = ["plan_translation"]

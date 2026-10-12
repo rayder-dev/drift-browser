@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "plugin-tab",
+  "description": "Baseline core (event) IPC for tab webviews. App commands for internal pages are granted by internal-pages.json; remote content gets only page-bridge.json.",
+  "webviews": [
+    "tab-*"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}

@@ -1,0 +1,252 @@
+.page {
+  min-height: 100%;
+  padding: 32px 24px 60px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.header {
+  width: min(720px, 100%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.headerIcon {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--text-primary);
+  flex: 1;
+}
+
+.filterInput {
+  width: min(720px, 100%);
+  height: 34px;
+  padding: 0 12px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.filterInput:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.empty {
+  width: min(720px, 100%);
+  padding: 40px 0;
+  text-align: center;
+  color: var(--text-tertiary);
+  font-size: 13px;
+}
+
+.list {
+  width: min(720px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.siteCard {
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-soft);
+  padding: 10px 12px;
+}
+
+.siteRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.siteName {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.resetButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-soft);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  transition: var(--transition-theme);
+}
+
+.resetButton:hover {
+  background: var(--bg-tabbar-hover);
+  color: var(--status-red);
+  border-color: var(--status-red);
+}
+
+.kindGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kindRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.kindLabel {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+/* `background: transparent` used to leave the browser to guess a popup
+   background for the native option list — it guessed white, which made
+   light-colored option text (every dark theme, not just one) unreadable
+   against it. An explicit, opaque `background-color` here is what
+   Chromium's native `<select>` picker actually keys its popup panel's
+   colors off of, not just the closed box. */
+.kindSelect {
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  border: 1px solid var(--border-soft);
+  border-radius: 4px;
+  font-size: 12px;
+  padding: 2px 4px;
+  font-family: inherit;
+}
+
+/* --- Site data ------------------------------------------------------- */
+
+/* The honest-limits line under each section heading, and the per-row note
+   about storage this browser cannot measure. Deliberately part of the page
+   rather than a tooltip: what a privacy screen does *not* cover is exactly
+   the thing a reader must not have to discover for themselves. */
+.sectionNote {
+  width: min(720px, 100%);
+  margin: 0 0 12px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+
+/* The whole "chevron + host" is the hit target: a 13px chevron on its own is
+   a target you have to aim at. */
+.disclosure {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.siteMeta {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.cookieList {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cookieRow {
+  display: grid;
+  /* Name gets a fixed share so a column of them lines up; the value takes
+     whatever is left, since it is the part that varies wildly in length. */
+  grid-template-columns: minmax(80px, 160px) 1fr;
+  gap: 2px 10px;
+  font-size: 11.5px;
+  min-width: 0;
+}
+
+.cookieName {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cookieValue {
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.cookieMeta {
+  grid-column: 1 / -1;
+  color: var(--text-tertiary);
+}
+
+/* Inputs and buttons for editing a cookie in place. Deliberately plain:
+   this sits inside the cookie list, and anything more decorated would read
+   as a different surface rather than the same row in another state. */
+.cookieEditInput {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 7px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-primary);
+  background: var(--bg-input, var(--bg-panel));
+  border: 1px solid var(--border-soft);
+  border-radius: 5px;
+}
+
+.cookieEditButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  font: inherit;
+  font-size: 11.5px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border-soft);
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.cookieEditButton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

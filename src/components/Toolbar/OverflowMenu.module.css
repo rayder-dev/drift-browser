@@ -1,0 +1,194 @@
+.root {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.trigger {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text-secondary);
+  transition: var(--transition-theme);
+}
+
+.trigger:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.trigger[data-active] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.downloadDot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: downloadPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes downloadPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.7);
+  }
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 160px;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  padding: 8px;
+  z-index: 20;
+}
+
+/* The tab menu while a group is being chosen or made: the group block carries
+   the eye, the rest of the menu steps back a little. Dimmed rather than
+   disabled – anything in it still works, it just stops competing. Only the
+   tab context menu sets `data-focus`, so no other menu is affected. */
+.menu > * {
+  transition: opacity var(--duration-base) var(--ease-out);
+}
+
+.menu[data-focus] > :not([data-focus-group]) {
+  opacity: 0.38;
+}
+
+.focusGroup {
+  display: flex;
+  flex-direction: column;
+  margin: 2px 0;
+  padding: 4px 0 2px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent-line);
+  /* Arrives with the picker rather than snapping in. */
+  animation: focusGroupIn var(--duration-base) var(--ease-out) backwards;
+}
+
+@keyframes focusGroupIn {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sectionTitle {
+  padding: 4px 6px 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+}
+
+.divider {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--border-soft);
+  flex-shrink: 0;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  text-align: left;
+  width: 100%;
+  min-width: 0;
+  /* One line per item: the overlay widens to the longest label instead
+     (see GrowToFit in overlay/OverlayApp.tsx), rather than the label
+     wrapping and pushing the last items out of a window sized for English. */
+  white-space: nowrap;
+}
+
+/* Icons keep their size. As flex items they could shrink, and the longest
+   Russian labels ("Открыть во вкладке инкогнито") squeezed theirs to
+   nothing -- which also meant nothing overflowed, so GrowToFit never
+   widened the menu to make room. */
+.item > svg,
+.item > .itemIcon {
+  flex-shrink: 0;
+}
+
+.itemLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemWide {
+  grid-column: 1 / -1;
+}
+
+/* A window too short for the usual spacing (OverflowMenu.tsx decides): the
+   rows and rules close up so the whole menu still fits with its margins. */
+.menu[data-compact] .item {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.menu[data-compact] .divider {
+  margin: 3px 4px;
+}
+
+.menu[data-compact] .section {
+  gap: 2px;
+}
+
+.item:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.itemIcon {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.itemIcon .downloadDot {
+  top: -3px;
+  right: -3px;
+  width: 5px;
+  height: 5px;
+}

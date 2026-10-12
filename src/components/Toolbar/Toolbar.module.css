@@ -1,0 +1,209 @@
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--toolbar-height);
+  padding: 0 12px;
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-tab);
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  transition: var(--transition-theme);
+  /* The toolbar's own width, not the window's, decides what fits: in
+     vertical-tab mode the sidebar takes a share the window width knows
+     nothing about. */
+  container-type: inline-size;
+  container-name: toolbar;
+}
+
+/* Vertical-tab mode, top of the sidebar: Back / Forward / Reload / Home spread
+   across the width, with the (taller) address bar right under them. */
+.sideNav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 8px 8px 8px;
+}
+
+.sideNav .navButton {
+  flex: 1;
+}
+
+/* Vertical-tab mode, bottom of the sidebar: the remaining buttons (adblock,
+   downloads, extensions, theme, profile ...) in one wrapped, centred strip. */
+.sideActions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-items: center;
+  justify-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 8px 8px 10px;
+  border-top: 1px solid var(--border-soft);
+}
+
+/* In the toolbar row the wrappers around the counter, theme and profile
+   buttons change nothing. */
+.inline {
+  display: contents;
+}
+
+/* A tool that can be dragged back into the chevron. */
+.toolWrap {
+  display: inline-flex;
+  cursor: grab;
+}
+
+.toolWrap:empty {
+  display: none;
+}
+
+.toolWrap > button:disabled {
+  pointer-events: none;
+}
+
+/* Tools carried out of the chevron: the toolbar says it will take them. */
+.sideActions[data-tool-drop] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  border-radius: var(--radius-button);
+}
+
+.toolbar[data-tool-drop] {
+  box-shadow: var(--shadow-tab), inset 0 0 0 1px var(--accent);
+}
+
+/* Whole row: the tracker counter. Its width no longer depends on its digits. */
+.sideRow {
+  grid-column: 1 / -1;
+  width: 100%;
+  display: flex;
+}
+
+/* Three of the four columns: the theme button, with the profile beside it. */
+.sideRowWide {
+  grid-column: span 3;
+  width: 100%;
+  display: flex;
+}
+
+.sideCell {
+  grid-column: span 1;
+  display: flex;
+  justify-content: center;
+}
+
+.sideRow > *,
+.sideRowWide > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.sideRow > button,
+.sideRowWide button {
+  flex: 1;
+  width: 100%;
+  justify-content: center;
+}
+
+/* Wraps toolbar shortcuts that can give up their place. Invisible to layout
+   while there is room. */
+.optional {
+  display: contents;
+}
+
+/* Below this the address bar was being squeezed to its icon alone — every
+   button kept its fixed width and the one flexible item paid for all of
+   them. */
+@container toolbar (max-width: 700px) {
+  .optional {
+    display: none;
+  }
+}
+
+.navGroup {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.navButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-button);
+  color: var(--text-secondary);
+  transition: var(--transition-theme);
+}
+
+.navButton:hover:not(:disabled) {
+  background: var(--bg-tabbar-hover);
+}
+
+/* Back/Forward with nowhere to go. */
+.navButton:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.navButton[data-active] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* A plugin's icon file used as a mask, so it is drawn in the button's colour. */
+.pluginIcon {
+  display: block;
+  width: 15px;
+  height: 15px;
+  background-color: currentColor;
+  -webkit-mask: var(--plugin-icon) center / contain no-repeat;
+  mask: var(--plugin-icon) center / contain no-repeat;
+}
+
+/* Wrapper for a toolbar icon that can carry an activity dot (downloads). */
+.buttonIcon {
+  position: relative;
+  display: inline-flex;
+}
+
+/* The dot arrives with a small overshoot when a download starts: the one
+   place in the toolbar that reports something happening in the background,
+   so it is allowed a moment. Plays when the dot is mounted, so it runs once
+   per download, not on a loop. */
+@keyframes dotPop {
+  0% {
+    transform: scale(0);
+  }
+  60% {
+    transform: scale(1.5);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Compact interface: the toolbar is 12px shorter (theme.css) and its buttons
+   come down with it. */
+:global([data-compact]) .navButton {
+  width: 24px;
+  height: 24px;
+}
+
+.activityDot {
+  animation: dotPop var(--duration-slow) var(--ease-out);
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}

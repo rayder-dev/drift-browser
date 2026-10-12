@@ -1,0 +1,799 @@
+.page {
+  min-height: 100%;
+  padding: 32px 24px 60px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.header {
+  width: min(980px, 100%);
+  display: flex;
+  /* Same as the History header: buttons drop to a second line in a narrow
+     window rather than running off the edge. */
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.searchPill {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-soft);
+  color: var(--text-tertiary);
+}
+
+.searchIcon {
+  flex-shrink: 0;
+}
+
+.searchInput {
+  flex: 1;
+  height: 100%;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: var(--font-ui);
+}
+
+.searchInput::placeholder {
+  color: var(--text-tertiary);
+}
+
+.actionButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-soft);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  transition: var(--transition-theme);
+}
+
+.actionButton:hover:not(:disabled) {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+.actionButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* --- The Import menu --------------------------------------------------
+   Anchored to its button. Every way of getting bookmarks in lives here, so
+   the page itself carries nothing about importing until asked. */
+
+.importMenu {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 10;
+  min-width: 220px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md, 10px);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-panel, 0 10px 30px rgb(0 0 0 / 35%));
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-family: var(--font-ui);
+  text-align: left;
+}
+
+.menuItem:hover {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+.menuItem .importCount {
+  margin-left: auto;
+}
+
+.menuLabel {
+  padding: 8px 8px 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
+
+.importMessage {
+  width: min(980px, 100%);
+  margin: -12px 0 12px;
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.empty {
+  width: 100%;
+  padding: 40px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  color: var(--text-tertiary);
+  font-size: 13px;
+}
+
+.list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  text-decoration: none;
+}
+
+.row:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.rowTitle {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  max-width: 45%;
+}
+
+.rowUrl {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Every row's controls, in one block at the right edge. Fixed at the width
+   of the widest thing in it so the folder pickers line up in a column down
+   the page — they used to start wherever the URL before them ran out, which
+   read as a scatter rather than a column of controls. */
+.rowActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding-left: 8px;
+}
+
+.remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-tertiary);
+  opacity: 0;
+}
+
+.row:hover .remove {
+  opacity: 1;
+}
+
+.remove:hover {
+  background: var(--status-red);
+  color: var(--on-accent);
+}
+
+/* Same shape and reveal as .remove — they sit together and read as one
+   pair. The colour is where they part: hiding is reversible, so it takes
+   the accent rather than the destructive red. */
+.hide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-tertiary);
+  opacity: 0;
+}
+
+.row:hover .hide,
+.hide:focus-visible,
+.remove:focus-visible {
+  opacity: 1;
+}
+
+.hide:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* --- Two columns ------------------------------------------------------
+   Folders on the left, whatever they hold on the right. They used to be
+   rows in the same list as the site groups, which made a folder look like
+   just another group and left nowhere obvious to make one. */
+
+.layout {
+  width: min(980px, 100%);
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.sidebar {
+  position: sticky;
+  top: 32px;
+  flex-shrink: 0;
+  width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* The one heading, and the "+" that shares its line. The rule above is what
+   separates the two fixed views from the folder list the user builds — a
+   colour or a box would be more furniture than a four-row sidebar can carry.
+
+   The heading row is `align-items: end` so the small square button sits on
+   the same baseline as the uppercase label rather than floating above it. */
+.sidebarSection {
+  display: flex;
+  align-items: end;
+  gap: 6px;
+  margin-top: 14px;
+  padding: 12px 4px 6px 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.sidebarTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
+
+/* Deliberately quiet until reached for: making a folder is a thing people do
+   rarely, and the dashed full-width button this replaced took a whole row of
+   the sidebar to say so — permanently, and directly above "Hidden", which is
+   part of why that never looked like it belonged where it was. */
+.sidebarAdd {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  transition: var(--transition-theme);
+}
+
+.sidebarAdd:hover:not(:disabled) {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+.sidebarAdd:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* A sentence where a list would otherwise be blank — an empty Folders
+   section, or the count of what is waiting on the hidden page. */
+.sidebarNote {
+  margin: 2px 0 0;
+  padding: 0 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-tertiary);
+}
+
+/* Buttons for the folders, an `<a>` for Hidden (it is another page) — both
+   wear this, so the sidebar reads as one list of destinations. */
+.sidebarItem {
+  display: flex;
+  text-decoration: none;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-family: var(--font-ui);
+  text-align: left;
+}
+
+.sidebarItem:hover {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+/* The selected folder is the one thing on this page that says what the
+   list to the right is showing, so it is marked, not merely hovered. */
+.sidebarItemOn {
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* A bookmark is being dragged over this entry: let go and it is filed here. */
+.sidebarItemDrop {
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  color: var(--text-primary);
+}
+
+.sidebarLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebarCount {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-tabbar-hover);
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebarForm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.sidebarFormActions {
+  display: flex;
+  gap: 6px;
+}
+
+.sidebarForm .folderInput {
+  width: 100%;
+  height: 30px;
+}
+
+.sidebarFormActions .actionButton {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The open folder's own controls, above its contents rather than on them. */
+.folderBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.folderName {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+/* One line saying how the list below is arranged. It answers the question
+   the old page left hanging — why are my bookmarks under `youtube.com`
+   rather than under the names I gave them? */
+.folderHint {
+  margin-left: auto;
+  padding-left: 12px;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Pushes the folder's own buttons to the right of its name. */
+.folderBar .folderAddButton {
+  margin-left: auto;
+}
+
+.folderBar .hide,
+.folderBar .remove {
+  opacity: 1;
+}
+
+/* --- User-made folders -----------------------------------------------
+   The other axis of grouping: sites are derived from the URL, folders are
+   whatever the user decided belongs together. See bookmarks/folders.rs. */
+
+.folderForm {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -12px 0 16px;
+}
+
+.folderInput {
+  flex: 1;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: var(--font-ui);
+  outline: none;
+}
+
+.folderInput:focus {
+  border-color: var(--accent);
+}
+
+.folderError {
+  width: 100%;
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--status-red);
+}
+
+.folderIcon {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.folderEmpty {
+  margin-left: 24px;
+  padding: 8px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+/* Labelled, not an icon: it is the one control on this page whose job has
+   to be obvious to someone who has just made their first folder. */
+.folderAddButton {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-family: var(--font-ui);
+}
+
+.folderAddButton:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+/* The picker: a search box over a short list of everything not already in
+   this folder, each row filing itself with one click. */
+.folderAdd {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  align-items: flex-start;
+}
+
+.folderAdd .folderInput {
+  width: 100%;
+}
+
+.folderAddList {
+  width: 100%;
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.folderAddRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-family: inherit;
+}
+
+.folderAddRow:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.folderAddPlus {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.folderAddRow:hover .folderAddPlus {
+  color: var(--accent);
+}
+
+.folderAddTitle {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folderAddUrl {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+/* Always on screen, not revealed on hover. It was hover-only at first, on
+   the reasoning that a dropdown per row is noisy — but filing bookmarks is
+   the entire point of folders, and a control nobody can see is a feature
+   nobody can use. Muted instead: present, quiet, and it says which folder a
+   bookmark is in without being asked. */
+.folderPicker {
+  flex-shrink: 0;
+  max-width: 150px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  font-family: var(--font-ui);
+  cursor: pointer;
+}
+
+.row:hover .folderPicker,
+.groupHeaderRow:hover .folderPicker,
+.folderPicker:hover,
+.folderPicker:focus-visible {
+  color: var(--text-primary);
+  border-color: var(--accent);
+}
+
+/* Announced to screen readers, drawn for nobody. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* --- Per-site groups -------------------------------------------------
+   Bookmarks are bucketed by the site they point at (see
+   lib/bookmarkGroups.ts), so one site's hundred saved pages take a single
+   collapsed row instead of burying every other bookmark. */
+
+.group {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Wraps the expand control and the group's own hide/delete buttons. The
+   hover highlight moved here from `.groupHeader` so the whole row lights up
+   together rather than only the part that folds it. */
+.groupHeaderRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 8px;
+  border-radius: var(--radius-sm);
+}
+
+.groupHeaderRow:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.groupHeaderRow:hover .hide,
+.groupHeaderRow:hover .remove {
+  opacity: 1;
+}
+
+.groupHeader {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 8px;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  text-align: left;
+  font-family: inherit;
+}
+
+
+.chevron {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  transition: transform var(--duration-fast, 120ms) var(--ease-out);
+}
+
+.chevronOpen {
+  transform: rotate(90deg);
+}
+
+/* Sized to its text rather than stretched across the row, so the count sits
+   against the name it counts. The header button keeps the leftover space —
+   it is the click target that folds the group, and it should be big. */
+.groupSite {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.groupCount {
+  flex-shrink: 0;
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-tabbar-hover);
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* Indented to the depth of the header's chevron, so an expanded group reads
+   as one block rather than as rows that happen to follow a heading. */
+.rowNested {
+  margin-left: 24px;
+}
+
+/* How many bookmarks a browser on this machine is offering — see
+   bookmarks::chromium_import. */
+
+.importCount {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-tabbar-hover);
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Confirms a bookmark went to Hidden rather than vanishing. */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-soft);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  animation: toastIn var(--duration-slow) var(--ease-out) both;
+  z-index: 50;
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+
+.toastAction {
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}

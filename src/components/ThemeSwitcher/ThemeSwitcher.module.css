@@ -1,0 +1,104 @@
+.root {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  transition: var(--transition-theme);
+}
+
+/* In a narrow toolbar the colour dot alone says which theme is on; the name
+   is the first thing to give way to the address bar. */
+@container toolbar (max-width: 820px) {
+  .triggerLabel {
+    display: none;
+  }
+
+  .trigger {
+    padding: 0 8px;
+  }
+}
+
+.trigger:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  /* A near-white or near-black custom panel color would otherwise nearly
+     vanish against a similarly-toned surface — this ring keeps every
+     swatch legible regardless of the *current* theme's own panel color. */
+  box-shadow: 0 0 0 1px var(--border-soft);
+}
+
+.menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 190px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  padding: 8px;
+  z-index: 20;
+  /* Safety net, not the normal case: the overlay is a fixed-size native
+     window (see ThemeSwitcher's `MENU_HEIGHT`), so content sized to not
+     quite fit would otherwise be silently clipped by the window's own edge
+     rather than visibly cut off inside it. */
+  overflow-y: auto;
+}
+
+.grid {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  text-align: left;
+  width: 100%;
+  min-width: 0;
+}
+
+.option:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.optionSelected {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.optionLabel {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

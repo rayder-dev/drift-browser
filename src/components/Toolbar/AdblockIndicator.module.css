@@ -1,0 +1,28 @@
+.indicator {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  border: 1px solid var(--border-soft);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  user-select: none;
+  transition: var(--transition-theme);
+}
+
+.indicator:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.icon {
+  color: var(--accent);
+}
+
+.count {
+  color: var(--text-primary);
+}

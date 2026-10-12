@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-close-reading-mode"
+description = "Enables the close_reading_mode command without any pre-configured scope."
+commands.allow = ["close_reading_mode"]
+
+[[permission]]
+identifier = "deny-close-reading-mode"
+description = "Denies the close_reading_mode command without any pre-configured scope."
+commands.deny = ["close_reading_mode"]

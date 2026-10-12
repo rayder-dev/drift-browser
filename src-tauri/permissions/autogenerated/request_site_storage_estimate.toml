@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-request-site-storage-estimate"
+description = "Enables the request_site_storage_estimate command without any pre-configured scope."
+commands.allow = ["request_site_storage_estimate"]
+
+[[permission]]
+identifier = "deny-request-site-storage-estimate"
+description = "Denies the request_site_storage_estimate command without any pre-configured scope."
+commands.deny = ["request_site_storage_estimate"]

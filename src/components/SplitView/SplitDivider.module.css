@@ -1,0 +1,27 @@
+.divider {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.lineV {
+  width: 2px;
+  height: 100%;
+  background: var(--border-soft);
+  transition: background var(--duration-fast) var(--ease-out);
+}
+
+.lineH {
+  height: 2px;
+  width: 100%;
+  background: var(--border-soft);
+  transition: background var(--duration-fast) var(--ease-out);
+}
+
+.divider:hover .lineV,
+.divider:hover .lineH {
+  background: var(--accent);
+}

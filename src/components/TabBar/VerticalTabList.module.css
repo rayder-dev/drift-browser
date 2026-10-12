@@ -1,0 +1,223 @@
+.column {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--bg-panel);
+  border-right: 1px solid var(--border-soft);
+  box-sizing: border-box;
+}
+
+/* A plugin's button at the far right of the header row. */
+.headerEnd {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+
+.headerButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-button);
+  color: var(--text-secondary);
+  transition: var(--transition-theme);
+}
+
+.headerButton:hover:not(:disabled) {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+/* The button of a plugin whose page is the open tab: drawn like the toolbar's
+   buttons that are on. */
+.headerButton[data-active] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.headerButton:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  height: 36px;
+  flex-shrink: 0;
+  padding: 0 4px;
+  /* The same hairline that sets the bottom button strip apart. Inside the 36px
+     (border-box), so it lies on the row the bookmarks bar's own bottom line
+     does when that slides in beside it. */
+  border-bottom: 1px solid var(--border-soft);
+}
+
+/* WindowControls' own bottom margin lifts the buttons off the centre line. */
+div.header > * {
+  margin-bottom: 0;
+}
+
+.list {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: 4px 6px 8px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  box-sizing: border-box;
+}
+
+.list::-webkit-scrollbar {
+  display: none;
+}
+
+.tab {
+  display: flex;
+  position: relative;
+  width: 100%;
+  height: 34px;
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-tab);
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+  /* opacity/scale are driven by Framer Motion (VerticalTabList.tsx) — only
+     background/color/box-shadow stay as plain CSS transitions here. */
+  transition: background var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out);
+}
+
+.tab:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.tabActive {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-tab);
+}
+
+.tabDragging {
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+  z-index: 5;
+}
+
+.tabPinned {
+  order: -1;
+}
+
+.tabRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px 0 10px;
+}
+
+.groupHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  margin-top: 6px;
+  padding: 0 10px;
+  border-radius: var(--radius-tab);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.groupDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.tabTitle {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+.closeButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  opacity: 0;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out),
+    opacity var(--duration-fast) var(--ease-out);
+}
+
+/* `:focus-visible` is listed alongside `:hover` because the control is
+   `opacity: 0` by default — without it, the close button renders fully
+   invisible at the exact moment a keyboard user has focused it. */
+.tab:hover .closeButton,
+.tabActive .closeButton,
+.closeButton:focus-visible,
+.tab:focus-visible .closeButton {
+  opacity: 1;
+}
+
+[data-close-button="always"] .closeButton {
+  opacity: 1;
+}
+
+.closeButton:hover {
+  background: var(--status-red);
+  color: var(--on-accent);
+}
+
+.newTabButton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  flex-shrink: 0;
+  padding: 0 10px;
+  margin-bottom: 4px;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-button);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  transition: var(--transition-theme);
+}
+
+.newTabButton:hover {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}

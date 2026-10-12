@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-find-prev"
+description = "Enables the find_prev command without any pre-configured scope."
+commands.allow = ["find_prev"]
+
+[[permission]]
+identifier = "deny-find-prev"
+description = "Denies the find_prev command without any pre-configured scope."
+commands.deny = ["find_prev"]

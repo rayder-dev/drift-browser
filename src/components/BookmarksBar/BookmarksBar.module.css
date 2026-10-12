@@ -1,0 +1,201 @@
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--bookmarks-bar-height);
+  padding: 0 12px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-soft);
+  flex-shrink: 0;
+  overflow: hidden;
+  position: relative;
+  transition: var(--transition-theme);
+}
+
+/* Compact interface: the bar is 24px (theme.css), so its chips lose their
+   vertical padding and a point of type. */
+:global([data-compact]) .chip {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+:global([data-compact]) .overflow {
+  height: 20px;
+}
+
+/* "»" — the chips that did not fit. Pinned to the bar's right edge, over
+   the space the hidden chips would have taken. */
+.overflow {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: var(--transition-theme);
+}
+
+.overflow:hover {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  transition: var(--transition-theme);
+}
+
+/* The chip is a wrapper now rather than the button itself — its open and
+   remove actions are sibling buttons, so a keyboard can reach both (a
+   button nested in a button is neither valid nor focusable). This carries
+   the chip's former appearance on the open action. */
+.chipOpen {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.chip:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.chipLabel {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Stands where a favicon does on a site chip — a folder holds pages from
+   anywhere, so there is no one icon that would be honest here. */
+.chipFolderIcon {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  color: var(--text-tertiary);
+  opacity: 0;
+  flex-shrink: 0;
+}
+
+/* Same shape and same reveal as remove — they sit next to each other, and a
+   pair of controls that behaved differently would read as two unrelated
+   things. The colour is where they part: hiding is reversible, so it takes
+   the accent rather than the destructive red. */
+.hide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  color: var(--text-tertiary);
+  opacity: 0;
+  flex-shrink: 0;
+}
+
+.hide:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* `:focus-visible` alongside `:hover`, or the control renders invisible at
+   the exact moment a keyboard user has it focused. */
+.chip:hover .remove,
+.chip:hover .hide,
+.remove:focus-visible,
+.hide:focus-visible {
+  opacity: 1;
+}
+
+.remove:hover {
+  background: var(--status-red);
+  color: var(--on-accent);
+}
+
+
+/* Marks whichever chip just landed here (from the address bar star,
+   Ctrl+D, or anywhere else a bookmark gets added) — a brief scale-in plus
+   an accent-tinted background that fades back to normal, so a bookmark
+   added while this bar is visible gets a visible "it landed here" cue
+   instead of just silently appearing. */
+@keyframes bookmarkChipAdded {
+  0% {
+    transform: scale(0.85);
+    background: var(--accent-soft, var(--bg-tabbar-hover));
+  }
+  40% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+    background: transparent;
+  }
+}
+
+.chipAdded {
+  animation: bookmarkChipAdded 600ms var(--ease-out);
+}
+
+.hint {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  padding: 0 4px;
+}
+
+/* Folder chip: one site's bookmarks collapsed behind a single chip that
+   opens BookmarkFolderPanel. See lib/bookmarkGroups.ts for the grouping. */
+
+.chipCount {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-tabbar-hover);
+  color: var(--text-tertiary);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chipChevron {
+  pointer-events: none;
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}

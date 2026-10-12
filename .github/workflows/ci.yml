@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Fail the build on any Rust warning, so "no new warnings" is enforced by
+  # CI rather than by reviewer discipline.
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  frontend:
+    name: Frontend (lint, typecheck, test, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  rust:
+    name: Rust (fmt, clippy, test)
+    # The backend is Windows-targeted: most native integration lives behind
+    # `#[cfg(windows)]`, so building anywhere else would compile a
+    # substantially different (and much smaller) subset of the code and
+    # would not catch regressions in the platform-specific paths.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Format check
+        run: cargo fmt --check
+        working-directory: src-tauri
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+        working-directory: src-tauri
+
+      # Covers unit tests plus tests/ipc_contract.rs, which pins the
+      # command registry against both the typed and the injected-JS callers.
+      - name: Test
+        run: cargo test --all-targets
+        working-directory: src-tauri
+
+  # Known-vulnerability scanning, separate from the build jobs so an advisory
+  # published after a green build still surfaces on the next run rather than
+  # waiting for someone to think to check.
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # RustSec against the committed Cargo.lock. This tree had never been
+      # checked against the advisory database — version-by-version inspection
+      # catches a known-bad pin but not a freshly-published advisory, and
+      # nothing else in CI was looking.
+      - name: cargo audit
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Production dependencies only: a vulnerability in a build-time tool
+      # does not ship to users, and failing the build on one would train
+      # people to ignore this job.
+      - name: npm audit
+        run: npm audit --omit=dev --audit-level=high

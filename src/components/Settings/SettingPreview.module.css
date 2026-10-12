@@ -1,0 +1,751 @@
+/* The small pictures beside settings — see SettingPreview.tsx. Everything is
+   drawn in the theme's own variables, at a fixed 132x64 so a column of them
+   lines up down the page. */
+
+.frame {
+  /* Pushed up against the control it illustrates rather than floating in
+     the middle of the row (rows are `space-between`). */
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 132px;
+  height: 64px;
+  padding: 4px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--bg-app);
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  font-size: 7px;
+  line-height: 1;
+  color: var(--text-secondary);
+}
+
+.focus {
+  outline: 1.5px solid var(--accent);
+  outline-offset: 0;
+  border-radius: 3px;
+}
+
+.gone {
+  outline: 1px dashed var(--text-tertiary);
+  opacity: 0.6;
+  background: transparent !important;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+}
+
+.accentIcon {
+  color: var(--accent);
+}
+
+.mutedIcon {
+  color: var(--text-tertiary);
+}
+
+.arrow {
+  font-size: 10px;
+  color: var(--text-tertiary);
+}
+
+/* ---- miniature browser ------------------------------------------------ */
+
+.browser {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-panel);
+  overflow: hidden;
+}
+
+.browserVertical {
+  flex-direction: row;
+}
+
+.browserMain {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  padding: 1px 3px 0;
+  background: var(--bg-app);
+  transition: width 160ms ease;
+}
+
+.tabsVertical {
+  flex-direction: column;
+  flex-shrink: 0;
+  height: auto;
+  padding: 3px 2px;
+  border-right: 1px solid var(--border-soft);
+}
+
+.miniTab {
+  flex: 0 0 20px;
+  height: 7px;
+  border-radius: 2px 2px 0 0;
+  background: var(--bg-tabbar-hover);
+}
+
+.tabsVertical .miniTab {
+  flex: 0 0 5px;
+  border-radius: 2px;
+}
+
+.miniTabActive {
+  background: var(--bg-panel);
+  box-shadow: inset 0 0 0 0.5px var(--border);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 12px;
+  padding: 0 3px;
+  transition: height 160ms ease;
+}
+
+.toolbarCompact {
+  height: 8px;
+}
+
+.navDot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+
+.toolIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 8px;
+  height: 8px;
+  color: var(--text-secondary);
+}
+
+.address {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  height: 8px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--bg-app);
+  font-size: 5.5px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.address > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.selected {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--text-primary);
+}
+
+.insecure {
+  color: var(--status-red);
+}
+
+.bookmarks {
+  display: flex;
+  gap: 3px;
+  height: 6px;
+  padding: 1px 4px;
+}
+
+.bookmarks > span {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--text-tertiary);
+  opacity: 0.6;
+}
+
+.page {
+  position: relative;
+  flex: 1;
+  padding: 4px 6px;
+  border-top: 1px solid var(--border-soft);
+  background: var(--bg-app);
+}
+
+.suggestions {
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 3px;
+  border: 1px solid var(--accent-line);
+  border-radius: 0 0 3px 3px;
+  background: var(--bg-panel);
+  z-index: 1;
+}
+
+.suggestions > span {
+  height: 2px;
+  border-radius: 1px;
+  background: var(--text-tertiary);
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lines > span {
+  height: 2.5px;
+  border-radius: 2px;
+  background: var(--text-tertiary);
+  opacity: 0.5;
+}
+
+/* ---- the strip on its own --------------------------------------------- */
+
+.strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  width: 100%;
+  height: 20px;
+  padding: 0 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.stripScroll {
+  overflow: hidden;
+}
+
+.stripTab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 4px 4px 0 0;
+  background: var(--bg-tabbar-hover);
+  color: var(--text-secondary);
+  font-size: 7px;
+  font-weight: 600;
+  position: relative;
+}
+
+.stripTabActive {
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  box-shadow: 0 -0.5px 0 0.5px var(--border);
+}
+
+.stripLabel {
+  overflow: hidden;
+}
+
+.stripClose {
+  margin-left: auto;
+  font-size: 8px;
+  color: var(--text-tertiary);
+}
+
+/* Tab shapes — the same outlines as TabBar.module.css, scaled down. */
+.frame[data-shape="parallelogram"] .stripTab {
+  border-radius: 0;
+  clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+  margin-right: -2px;
+  padding: 0 5px;
+}
+
+.frame[data-shape="capsule"] .strip {
+  align-items: center;
+  border-bottom: none;
+}
+
+.frame[data-shape="capsule"] .stripTab {
+  height: 14px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+}
+
+.frame[data-shape="capsule"] .stripTabActive {
+  background:
+    linear-gradient(var(--bg-panel), var(--bg-panel)) padding-box,
+    linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--accent) 55%, #ff9a3d),
+        var(--accent),
+        color-mix(in srgb, var(--accent) 55%, #b44bff)
+      )
+      border-box;
+  box-shadow: none;
+}
+
+.frame[data-shape="trapezoid"] .stripTab {
+  border-radius: 0;
+  clip-path: polygon(4px 0, calc(100% - 4px) 0, 100% 100%, 0 100%);
+  margin-right: -3px;
+  padding: 0 6px;
+}
+
+.frame[data-shape="trapezoid"] .stripTabActive {
+  z-index: 1;
+}
+
+.frame[data-shape="underline"] .stripTab {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.frame[data-shape="underline"] .stripTabActive {
+  box-shadow: inset 0 -1.5px 0 var(--accent);
+}
+
+.frame[data-shape="tiles"] .strip {
+  align-items: center;
+}
+
+.frame[data-shape="tiles"] .stripTab {
+  height: 13px;
+  border: 1px solid var(--border-soft);
+  border-radius: 2px;
+}
+
+.frame[data-shape="tiles"] .stripTabActive {
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg-panel));
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+.frame[data-shape="ear"] .stripTab,
+.frame[data-shape="wave"] .stripTab {
+  margin: 0 3px;
+  border-radius: 6px 6px 0 0;
+}
+
+.frame[data-shape="wave"] .stripTab {
+  border-radius: 50% 50% 0 0 / 7px 7px 0 0;
+}
+
+.frame[data-shape="ear"] .stripTabActive,
+.frame[data-shape="wave"] .stripTabActive {
+  box-shadow: none;
+}
+
+.frame[data-shape="ear"] .stripTabActive::before,
+.frame[data-shape="ear"] .stripTabActive::after,
+.frame[data-shape="wave"] .stripTabActive::before,
+.frame[data-shape="wave"] .stripTabActive::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 5px;
+  height: 5px;
+}
+
+.frame[data-shape="ear"] .stripTabActive::before,
+.frame[data-shape="wave"] .stripTabActive::before {
+  left: -5px;
+  background: radial-gradient(circle at 0 0, transparent 4.5px, var(--bg-panel) 5px);
+}
+
+.frame[data-shape="ear"] .stripTabActive::after,
+.frame[data-shape="wave"] .stripTabActive::after {
+  right: -5px;
+  background: radial-gradient(circle at 100% 0, transparent 4.5px, var(--bg-panel) 5px);
+}
+
+.frame[data-shape="chips"] .strip {
+  align-items: center;
+  gap: 3px;
+  border-bottom: none;
+}
+
+.frame[data-shape="chips"] .stripTab {
+  flex: 0 0 auto;
+  min-width: 14px;
+  height: 12px;
+  padding: 0 5px;
+  border-radius: 999px;
+}
+
+.frame[data-shape="chips"] .stripTabActive {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+.frame[data-shape="notched"] .stripTab {
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 0 100%);
+}
+
+.frame[data-shape="notched"] .stripTabActive {
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg-panel));
+  box-shadow: inset 0 1.5px 0 var(--accent);
+}
+
+.frame[data-shape="glass"] .strip {
+  align-items: center;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 30%, transparent), transparent);
+}
+
+.frame[data-shape="glass"] .stripTab {
+  height: 13px;
+  border: 1px solid color-mix(in srgb, #ffffff 16%, transparent);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--bg-panel) 30%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+.frame[data-shape="glass"] .stripTabActive {
+  background: color-mix(in srgb, var(--bg-panel) 72%, transparent);
+}
+
+/* A tab that has just opened. */
+.fresh {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1.5px;
+}
+
+.step {
+  position: absolute;
+  top: -5px;
+  right: -2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent, #fff);
+  font-size: 6px;
+}
+
+.closing {
+  opacity: 0.45;
+}
+
+.closedMark {
+  font-size: 12px;
+  color: var(--status-red);
+}
+
+.window {
+  display: flex;
+  align-items: flex-end;
+  width: 40px;
+  height: 28px;
+  padding: 2px 2px 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-panel);
+}
+
+.window .stripTab {
+  flex: 0 0 22px;
+}
+
+.windowGone {
+  border-style: dashed;
+  background: transparent;
+  opacity: 0.5;
+}
+
+/* ---- tab previews ----------------------------------------------------- */
+
+.previewWrap {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+.previewWrap .strip {
+  width: 64px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-panel);
+  transform-origin: top left;
+  transition: width 160ms ease;
+}
+
+.cardAnimated {
+  animation: cardOpen var(--speed) ease-out infinite alternate;
+}
+
+@keyframes cardOpen {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.cardShot {
+  position: relative;
+  height: 14px;
+  border-radius: 2px;
+  background: linear-gradient(135deg, var(--accent-soft), var(--bg-tabbar-hover));
+}
+
+.refresh {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  color: var(--accent);
+}
+
+.cardLine {
+  font-size: 5.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* ---- suspension ------------------------------------------------------- */
+
+.asleep {
+  opacity: 0.45;
+}
+
+.caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 8px;
+  color: var(--text-primary);
+}
+
+.gauge {
+  width: 80%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-tabbar-hover);
+  overflow: hidden;
+}
+
+.gauge > span {
+  display: block;
+  height: 100%;
+  background: var(--status-yellow);
+}
+
+/* ---- pages ------------------------------------------------------------ */
+
+.sitePage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: #ffffff;
+  color: #3a3a40;
+  overflow: hidden;
+}
+
+.row .sitePage {
+  width: 46px;
+  height: 40px;
+}
+
+.sitePageDark {
+  background: #1d1d22;
+  color: #d8d8de;
+}
+
+.siteContent {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 80%;
+  transform-origin: top left;
+  align-self: flex-start;
+  margin-top: 6px;
+  transition: transform 160ms ease;
+}
+
+.siteTitle {
+  width: 50%;
+  height: 4px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.8;
+}
+
+.siteContent .lines > span {
+  background: currentColor;
+  opacity: 0.35;
+}
+
+.ads {
+  display: flex;
+  gap: 3px;
+}
+
+.ads > span {
+  flex: 1;
+  padding: 2px 0;
+  border-radius: 2px;
+  background: #ffcf5c;
+  color: #6b4a00;
+  font-size: 5px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.banner {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px;
+  background: #2b2b33;
+  color: #f2f2f5;
+}
+
+.bannerButton {
+  margin-left: auto;
+  width: 14px;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.badge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: inline-flex;
+  padding: 1px;
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--on-accent, #fff);
+}
+
+.zoomLabel {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  padding: 1px 2px;
+  border-radius: 2px;
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  font-size: 6px;
+}
+
+.sun {
+  color: #f0a020;
+}
+
+.fontSample {
+  font-weight: 600;
+  line-height: 1;
+}
+
+.warningPage {
+  background: #b3261e;
+  color: #fff;
+}
+
+.video {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 60%;
+  height: 60%;
+  border-radius: 3px;
+  background: #1d1d22;
+  color: #fff;
+  font-size: 9px;
+}
+
+.loud {
+  animation: pulse 900ms ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cardAnimated,
+  .loud {
+    animation: none;
+  }
+}
+
+/* A settings window too narrow for label, picture and control side by side
+   keeps the two that matter. */
+@media (max-width: 640px) {
+  .frame {
+    display: none;
+  }
+}
+
+/* Shapes cut with clip-path cut off anything hanging outside the tab, the
+   step numbers included: those sit inside the tab instead. */
+.frame[data-shape="parallelogram"] .step,
+.frame[data-shape="trapezoid"] .step,
+.frame[data-shape="notched"] .step {
+  top: 1px;
+  right: 6px;
+}

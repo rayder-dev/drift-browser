@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-profile-backup-summary"
+description = "Enables the profile_backup_summary command without any pre-configured scope."
+commands.allow = ["profile_backup_summary"]
+
+[[permission]]
+identifier = "deny-profile-backup-summary"
+description = "Denies the profile_backup_summary command without any pre-configured scope."
+commands.deny = ["profile_backup_summary"]

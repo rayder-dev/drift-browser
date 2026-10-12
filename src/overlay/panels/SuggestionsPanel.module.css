@@ -1,0 +1,65 @@
+/* The address bar's dropdown. Only the parts that need a pseudo-class live
+   here — the rest of the panel is laid out inline, and hover is precisely
+   what inline styles cannot express. */
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.row:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.rowSelected {
+  background: var(--accent-soft, rgba(255, 255, 255, 0.08));
+}
+
+/* "Forget this page".
+   Visible without being loud: at a third of full strength it was there in
+   principle and invisible in practice, which is how a control nobody can
+   find gets reported as missing. It sits at a readable weight always,
+   brightens with its row, and turns red under the pointer — the same
+   language every other delete in this browser speaks, so it reads as
+   destructive before it is clicked rather than after. */
+.remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  opacity: 0.75;
+  transition:
+    opacity 90ms var(--ease-out, ease-out),
+    background 90ms var(--ease-out, ease-out),
+    color 90ms var(--ease-out, ease-out);
+}
+
+.row:hover .remove,
+.rowSelected .remove {
+  opacity: 1;
+  color: var(--text-secondary);
+}
+
+.remove:hover {
+  opacity: 1;
+  background: var(--status-red);
+  color: var(--on-accent);
+}
+
+.remove:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

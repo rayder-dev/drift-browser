@@ -1,0 +1,170 @@
+/* The same raised card as the browser's other dialogs (see
+   SessionRestore/CloseWindowPrompt.module.css), wide enough for a table. */
+.card {
+  width: min(620px, calc(100vw - 48px));
+  max-height: min(560px, calc(100vh - 80px));
+  padding: 18px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-radius: var(--radius-card);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  box-shadow:
+    0 1px 0 0 rgb(255 255 255 / 6%) inset,
+    0 16px 40px -8px rgb(0 0 0 / 45%),
+    0 4px 12px -4px rgb(0 0 0 / 30%);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.title {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.011em;
+  color: var(--text-primary);
+}
+
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.close:hover {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+.table {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.body {
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 64px;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  cursor: default;
+}
+
+.body .row:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.body .row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.selected,
+.body .selected:hover {
+  background: var(--accent-soft);
+}
+
+.head {
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+  background: var(--bg-app);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: 10.5px;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.shared {
+  margin-left: 2px;
+  color: var(--text-tertiary);
+}
+
+.muted {
+  color: var(--text-tertiary);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.end {
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: #c62828;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.end:hover:not(:disabled) {
+  background: #b71c1c;
+}
+
+.end:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

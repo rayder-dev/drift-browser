@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-create-suspended-tab"
+description = "Enables the create_suspended_tab command without any pre-configured scope."
+commands.allow = ["create_suspended_tab"]
+
+[[permission]]
+identifier = "deny-create-suspended-tab"
+description = "Denies the create_suspended_tab command without any pre-configured scope."
+commands.deny = ["create_suspended_tab"]

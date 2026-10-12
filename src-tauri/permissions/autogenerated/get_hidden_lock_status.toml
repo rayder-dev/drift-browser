@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-hidden-lock-status"
+description = "Enables the get_hidden_lock_status command without any pre-configured scope."
+commands.allow = ["get_hidden_lock_status"]
+
+[[permission]]
+identifier = "deny-get-hidden-lock-status"
+description = "Denies the get_hidden_lock_status command without any pre-configured scope."
+commands.deny = ["get_hidden_lock_status"]

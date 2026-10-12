@@ -1,0 +1,168 @@
+/* The dropdown behind a site's folder chip on the bookmarks bar. Rendered
+   in the overlay webview (see overlay/panels/BookmarkFolderPanel.tsx), so it
+   fills that window rather than positioning itself. */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  overflow: hidden;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 8px;
+  border-bottom: 1px solid var(--border-soft);
+  margin-bottom: 4px;
+}
+
+.headerSite {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.headerCount {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-tabbar-hover);
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scrolls internally: the overlay window is sized ahead of render and can't
+   grow itself, and a site can hold far more bookmarks than fit on screen. */
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 6px;
+  border-radius: var(--radius-sm);
+}
+
+.item:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.itemOpen {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.itemLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemRemove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  padding: 0;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  opacity: 0;
+}
+
+/* Same control, one row up in consequence: hiding is reversible, so it
+   takes the accent where removing takes the destructive red. */
+.itemHide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  padding: 0;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.item:hover .itemRemove,
+.item:hover .itemHide,
+.itemRemove:focus-visible,
+.itemHide:focus-visible {
+  opacity: 1;
+}
+
+.itemRemove:hover {
+  background: var(--status-red);
+  color: var(--on-accent);
+}
+
+.itemHide:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* The name of a bookmark while it is being renamed in the row. */
+.itemInput {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  margin: 2px 0;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+/* A folder with nothing in it yet. */
+.empty {
+  padding: 14px 10px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+}

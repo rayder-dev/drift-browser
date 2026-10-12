@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-take-launch-url"
+description = "Enables the take_launch_url command without any pre-configured scope."
+commands.allow = ["take_launch_url"]
+
+[[permission]]
+identifier = "deny-take-launch-url"
+description = "Denies the take_launch_url command without any pre-configured scope."
+commands.deny = ["take_launch_url"]

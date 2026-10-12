@@ -1,0 +1,550 @@
+/* Same page frame as the Bookmarks/History pages — one look for every
+   bundled page, so this reads as part of the browser rather than a panel
+   bolted onto the New Tab page. */
+.page {
+  min-height: 100%;
+  padding: 32px 24px 60px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.header {
+  width: min(720px, 100%);
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+}
+
+/* The way back to the manager this page is opened from. First in the
+   header, where a back control belongs. */
+.back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.back:hover {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+.title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.subtitle {
+  font-size: 12.5px;
+  color: var(--text-tertiary);
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.headerButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-family: var(--font-ui);
+  transition: var(--transition-theme);
+}
+
+.headerButton:hover {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+/* The whole page while it is locked: centred, nothing else on it, because
+   there is nothing else to show until the password is entered. */
+.lockScreen {
+  width: min(360px, 100%);
+  margin: 12vh auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-tertiary);
+  text-align: center;
+}
+
+.lockTitle {
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.lockNote {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-tertiary);
+  line-height: 1.5;
+}
+
+.lockInput {
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: var(--font-ui);
+  outline: none;
+}
+
+.lockInput:focus {
+  border-color: var(--accent);
+}
+
+.lockError {
+  font-size: 12px;
+  color: var(--status-red);
+}
+
+.lockSubmit {
+  height: 32px;
+  padding: 0 18px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12.5px;
+  font-family: var(--font-ui);
+}
+
+.lockSubmit:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Taking the lock off is the one action here that gives something up, so
+   it doesn't wear the accent the ordinary "Save" does. */
+.dangerSubmit {
+  height: 32px;
+  padding: 0 18px;
+  border: 1px solid var(--status-red);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--status-red);
+  font-size: 12.5px;
+  font-family: var(--font-ui);
+}
+
+.dangerSubmit:hover:not(:disabled) {
+  background: var(--status-red);
+  color: var(--on-accent);
+}
+
+.dangerSubmit:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.passwordForm {
+  width: min(720px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 24px;
+  padding: 16px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md, 10px);
+  background: var(--bg-panel);
+}
+
+.passwordForm .lockInput {
+  max-width: 280px;
+}
+
+.passwordActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.list {
+  width: min(720px, 100%);
+  display: flex;
+  flex-direction: column;
+}
+
+/* --- Private folders --------------------------------------------------
+   Folders that exist on this page and nowhere else (see
+   bookmarks/folders.rs). The section says so in a line, because a folder
+   that behaves differently from every other folder in the browser has to
+   explain itself once. */
+
+.sectionBar {
+  width: min(720px, 100%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.sectionIcon {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.sectionTitle {
+  flex-shrink: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.sectionNote {
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-tertiary);
+}
+
+.sectionBar .headerButton {
+  margin-left: auto;
+}
+
+.sectionEmpty {
+  width: min(720px, 100%);
+  margin: 0 0 20px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+
+.folderForm {
+  width: min(720px, 100%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.folderForm .lockInput {
+  max-width: 280px;
+}
+
+.folderError {
+  width: min(720px, 100%);
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--status-red);
+}
+
+/* An open private folder with nothing in it — the one empty group this page
+   shows, and the place to say how to fill it. */
+.groupEmpty {
+  margin: 0 0 4px 46px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+/* Icon-only, like .remove but without the destructive colour: rename sits
+   between "unhide" and "delete" and should read as the mildest of the
+   three. */
+.iconButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+}
+
+.iconButton:hover {
+  background: var(--bg-panel);
+  border-color: var(--border-soft);
+  color: var(--text-primary);
+}
+
+/* The private-folder list is a section of its own, so it needs the gap the
+   page's single list used to provide. */
+.list + .empty,
+.list + .list {
+  margin-top: 8px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  text-decoration: none;
+}
+
+.row:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.rowTitle {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  max-width: 45%;
+}
+
+.rowUrl {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The header is a row of two controls — expand and restore-all — so it is a
+   flex container rather than one big button: a `<button>` cannot contain
+   another interactive element. */
+.groupHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 8px;
+  border-radius: var(--radius-sm);
+}
+
+.groupHeader:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+.groupToggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 8px;
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  text-align: left;
+  font-family: inherit;
+}
+
+/* Sized to its text, so the count sits against the name it counts rather
+   than at the far end of the row. */
+.groupSite {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.groupCount {
+  flex-shrink: 0;
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-tabbar-hover);
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.chevron {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.chevronOpen {
+  transform: rotate(90deg);
+}
+
+/* Indented so an expanded group reads as belonging to its header rather
+   than as more top-level rows. */
+.rowNested {
+  margin-left: 24px;
+}
+
+/* The same control the bookmarks manager puts on its rows, so filing works
+   the same on both pages — hidden bookmarks are still bookmarks, and this
+   is the only page that lists them. */
+.folderPicker {
+  flex-shrink: 0;
+  max-width: 150px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  font-family: var(--font-ui);
+  cursor: pointer;
+}
+
+.folderPicker:hover,
+.folderPicker:focus-visible {
+  color: var(--text-primary);
+  border-color: var(--accent);
+}
+
+/* Always visible, unlike the delete buttons on the other pages: restoring is
+   the only reason to be on this page, and a control that appears on hover is
+   a control the user has to go looking for. */
+.restore {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.restore:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Icon-only and unlabelled where restore is labelled: on a page about
+   putting things back, deleting is the secondary action and should not
+   compete for the eye. Red only on hover, like every other delete in the
+   app. */
+.remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+}
+
+.remove:hover {
+  background: var(--status-red);
+  border-color: var(--status-red);
+  color: var(--on-accent);
+}
+
+.empty {
+  width: min(720px, 100%);
+  padding: 40px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  color: var(--text-tertiary);
+  font-size: 13px;
+}
+
+/* "Forgot the password?" and its confirmation, under the unlock button. */
+.lockForgot {
+  margin-top: 6px;
+  border: none;
+  background: none;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lockForgot:hover {
+  color: var(--text-secondary);
+}
+
+.lockReset {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 320px;
+  margin-top: 8px;
+  text-align: center;
+}
+
+.lockResetActions {
+  display: flex;
+  gap: 8px;
+}
+
+.lockResetConfirm,
+.lockResetCancel {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lockResetConfirm {
+  border: none;
+  background: var(--status-red, #e5484d);
+  color: #fff;
+}
+
+.lockResetCancel {
+  border: 1px solid var(--border-soft);
+  background: transparent;
+  color: var(--text-primary);
+}

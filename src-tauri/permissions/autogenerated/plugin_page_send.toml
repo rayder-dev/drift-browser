@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plugin-page-send"
+description = "Enables the plugin_page_send command without any pre-configured scope."
+commands.allow = ["plugin_page_send"]
+
+[[permission]]
+identifier = "deny-plugin-page-send"
+description = "Denies the plugin_page_send command without any pre-configured scope."
+commands.deny = ["plugin_page_send"]

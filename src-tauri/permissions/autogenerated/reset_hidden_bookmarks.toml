@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-reset-hidden-bookmarks"
+description = "Enables the reset_hidden_bookmarks command without any pre-configured scope."
+commands.allow = ["reset_hidden_bookmarks"]
+
+[[permission]]
+identifier = "deny-reset-hidden-bookmarks"
+description = "Denies the reset_hidden_bookmarks command without any pre-configured scope."
+commands.deny = ["reset_hidden_bookmarks"]

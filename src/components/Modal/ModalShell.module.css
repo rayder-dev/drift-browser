@@ -1,0 +1,54 @@
+/* The overlay only positions; the dim itself lives on .backdrop so that the
+   dialog panel is a sibling of the backdrop rather than a child of a
+   clickable element. */
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  border: none;
+  padding: 0;
+  background: rgba(0, 0, 0, 0.35);
+  cursor: default;
+  opacity: 1;
+  transition: opacity var(--duration-base) var(--ease-out);
+  /* Never a tab stop: it is a mouse convenience, and Escape is the
+     keyboard route out (see ModalShell's key handler). Excluding it also
+     keeps it out of the focus trap's cycle. */
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+/* Lifts the dialog above the backdrop, which is a sibling rather than an
+   ancestor now. Applied alongside whatever class the consumer passes, so
+   each modal keeps its own size/appearance.
+
+   The dialog arrives with the backdrop rather than appearing fully formed on
+   top of it: a short rise and a hair of scale, on the same duration and
+   easing token the backdrop's fade uses, so the two read as one movement.
+   `@starting-style` rather than a keyframe for the same reason the backdrop
+   uses it — the styles below are the resting state, and the block says where
+   the element comes *from*, so nothing has to be un-animated afterwards.
+   Everything here goes to zero under `prefers-reduced-motion` through the
+   global rule in theme.css. */
+.panel {
+  position: relative;
+  z-index: 1;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition: opacity var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}

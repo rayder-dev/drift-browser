@@ -1,0 +1,31 @@
+@import "../styles/theme.css";
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  background: var(--bg-app);
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* See `pageIn` in theme.css. */
+#root {
+  animation: pageIn var(--duration-slow) var(--ease-out) backwards;
+}

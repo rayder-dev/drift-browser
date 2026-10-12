@@ -1,0 +1,166 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--bg-panel);
+}
+
+.toolGroup {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.status {
+  font-size: 12px;
+  color: var(--accent);
+  margin-right: 4px;
+  /* Appears rather than blinking into existence: these say something
+     happened a moment ago, and a message that fades up is easier to notice
+     out of the corner of the eye than one that is simply there. */
+  animation: noticeIn var(--duration-base) var(--ease-out) backwards;
+}
+
+@keyframes noticeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+.toolButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-button);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  transition: var(--transition-theme);
+}
+
+.toolButton:hover:not(:disabled) {
+  background: var(--bg-tabbar-hover);
+  color: var(--text-primary);
+}
+
+.toolButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.toolButton[data-active="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+}
+
+.swatch[data-active="true"] {
+  border-color: var(--text-primary);
+}
+
+.applyCropButton {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: none;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.actionButton,
+.actionButtonPrimary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-soft);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: var(--transition-theme);
+}
+
+.actionButton:hover:not(:disabled) {
+  background: var(--bg-tabbar-hover);
+}
+
+.actionButtonPrimary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.actionButtonPrimary:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.actionButton:disabled,
+.actionButtonPrimary:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.canvasArea {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  padding: 24px;
+}
+
+.empty {
+  color: var(--text-tertiary);
+  font-size: 13px;
+}
+
+.canvasStack {
+  position: relative;
+  max-width: 100%;
+  max-height: 100%;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.canvas {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100vh - 120px);
+  width: auto;
+  height: auto;
+}
+
+.canvasStack .canvas:last-child {
+  position: absolute;
+  top: 0;
+  left: 0;
+  cursor: crosshair;
+}

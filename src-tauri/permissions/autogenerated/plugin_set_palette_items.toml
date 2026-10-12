@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plugin-set-palette-items"
+description = "Enables the plugin_set_palette_items command without any pre-configured scope."
+commands.allow = ["plugin_set_palette_items"]
+
+[[permission]]
+identifier = "deny-plugin-set-palette-items"
+description = "Denies the plugin_set_palette_items command without any pre-configured scope."
+commands.deny = ["plugin_set_palette_items"]
