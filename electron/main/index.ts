@@ -23,6 +23,7 @@ import { READING_PANEL_WIDTH, registerReadingCommands } from "./commands/reading
 import { SavedArticlesStore } from "./reading/articles";
 import { PageIndexStore } from "./pageIndex/storage";
 import { registerSuspensionCommands } from "./commands/suspension";
+import { registerThrottleCommands } from "./commands/throttle";
 import { installPageProtections } from "./privacy/pageProtections";
 import { brandsScript, drivenUserAgent, installRequestPrivacy } from "./privacy/requestPrivacy";
 import { discardPartialFiles } from "./downloads/safety";
@@ -150,6 +151,7 @@ if (!app.requestSingleInstanceLock()) {
     const tabFlags = new TabFlags();
     registerTabFeatureCommands(engine, settings, tabFlags);
     registerSuspensionCommands(engine, () => settings.get(), tabFlags);
+    registerThrottleCommands(engine, () => settings.get(), tabFlags);
     registerMediaCommands(engine);
     registerInsightCommands(engine, insightDocks);
     // The live checks restore a backup too; they must not restart the browser they run in.

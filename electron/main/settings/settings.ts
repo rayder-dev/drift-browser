@@ -9,8 +9,12 @@ import * as secretStore from "../storage/secretStore";
 
 export interface TabBudgetRule {
   host: string;
+  /** "auto": throttle once over budget; "never": whatever it costs; "always": as soon as it is in the background. */
+  policy?: "auto" | "never" | "always";
   cpuPercent?: number | null;
   memoryMb?: number | null;
+  /** Whether the site may be throttled while it is actually making sound. */
+  throttleWithAudio?: boolean;
 }
 export interface CustomEngine {
   keyword: string;
@@ -278,8 +282,10 @@ const SPECIAL: Partial<Record<keyof Settings, Handler>> = {
       .filter(isRecord)
       .map((r) => ({
         host: normalizeHost(String(r.host ?? "")),
+        policy: r.policy === "never" ? ("never" as const) : r.policy === "always" ? ("always" as const) : ("auto" as const),
         cpuPercent: typeof r.cpuPercent === "number" ? clampInt(r.cpuPercent, 25, 5, 100) : null,
         memoryMb: typeof r.memoryMb === "number" ? clampInt(r.memoryMb, 700, 100, 8000) : null,
+        throttleWithAudio: r.throttleWithAudio === true,
       }))
       .filter((r) => r.host !== "");
   },

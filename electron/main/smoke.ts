@@ -795,6 +795,27 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       testPicks.save = undefined;
       testPicks.file = undefined;
 
+      // Background budgets: a rule that says "always" slows a background tab's timers; coming back restores them.
+      await call("update_settings", { patch: { tabBudgetEnabled: true, tabBudgetRules: [{ host: "127.0.0.1", policy: "always", cpuPercent: null, memoryMb: null, throttleWithAudio: true }] } });
+      const keptRule = ((await call("get_settings")) as { tabBudgetRules: { policy: string; throttleWithAudio: boolean }[] }).tabBudgetRules[0];
+      rec("a budget rule keeps its policy and audio choice", keptRule?.policy === "always" && keptRule.throttleWithAudio === true, JSON.stringify(keptRule));
+      const slowTab = (await call("create_tab", { url: srv.url("perm.html") })) as TabInfo;
+      await sleep(1500);
+      const frontTab = (await call("create_tab", { url: srv.url("tall.html") })) as TabInfo;
+      let throttledNow: { id: string; level: number }[] = [];
+      for (let i = 0; i < 30 && !throttledNow.some((t) => t.id === slowTab.id); i++) {
+        await sleep(1000);
+        throttledNow = (await call("get_throttled_tabs")) as { id: string; level: number }[];
+      }
+      rec("a background tab under an always rule is throttled", throttledNow.some((t) => t.id === slowTab.id && t.level >= 1), JSON.stringify(throttledNow));
+      rec("the page's timers are told", Number(await engine.tabs.webContentsOf(slowTab.id)!.executeJavaScript("window.__driftThrottle.getLevel()")) >= 1);
+      rec("the tab on screen is not throttled", !throttledNow.some((t) => t.id === frontTab.id));
+      await call("release_tab_throttle", { id: slowTab.id });
+      rec("release_tab_throttle lets it run", !((await call("get_throttled_tabs")) as { id: string }[]).some((t) => t.id === slowTab.id));
+      await call("update_settings", { patch: { tabBudgetEnabled: false, tabBudgetRules: [] } });
+      await call("close_tab", { id: slowTab.id });
+      await call("close_tab", { id: frontTab.id });
+
       // Developer tools: the protocol bridge, a heap summary, and the docked panel making room.
       const dev = (await call("create_tab", { url: srv.url("perm.html") })) as TabInfo;
       await sleep(1800);
