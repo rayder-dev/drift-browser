@@ -10,6 +10,7 @@ import { BookmarksStore } from "./bookmarks/storage";
 import { registerBookmarkCommands } from "./commands/bookmarks";
 import { INJECTED } from "./injected";
 import { installAdblock } from "./adblock";
+import { installPageProtections } from "./privacy/pageProtections";
 import { brandsScript, drivenUserAgent, installRequestPrivacy } from "./privacy/requestPrivacy";
 import { discardPartialFiles } from "./downloads/safety";
 import { registerImportExportCommands } from "./commands/importExport";
@@ -104,6 +105,7 @@ if (!app.requestSingleInstanceLock()) {
     engine.scripts.provide("suspension", () => INJECTED.suspension);
     registerTabFeatureCommands(engine, settings, new TabFlags());
     const permissionStore = new PermissionsStore(profileDir);
+    installPageProtections(engine, settings, permissionStore);
     const permissions = new PermissionManager(
       permissionStore,
       (wc) => {

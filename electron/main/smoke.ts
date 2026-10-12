@@ -599,6 +599,13 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       rec("an element a class rule hides is hidden", (await display("a1")) === "none", String(await display("a1")));
       rec("an element an id rule hides is hidden", (await display("smoke-ad-id")) === "none");
       rec("an ordinary element stays", (await display("plain")) !== "none");
+      // The page-side privacy scripts are in the page.
+      const flags = (await adWc.executeJavaScript(
+        "JSON.stringify({gpc:navigator.globalPrivacyControl,dnt:navigator.doNotTrack,dark:typeof (window.__driftForceDark||{}).toggleSite,fp:typeof (window.__driftFingerprint||{}).setEnabled,rtc:typeof (window.__driftWebrtc||{}).setEnabled,ap:typeof (window.__driftAutoplay||{}).setBlocked})",
+      )) as string;
+      const f = JSON.parse(flags) as Record<string, unknown>;
+      rec("the page sees the opt-out signals (GPC and Do Not Track)", f.gpc === true && f.dnt === "1", flags);
+      rec("the dark mode, fingerprint, WebRTC and autoplay scripts are in the page", f.dark === "function" && f.fp === "function" && f.rtc === "function" && f.ap === "function", flags);
       // Allowing ads on the site brings everything back.
       await call("update_settings", { patch: { adblockAllowlist: ["127.0.0.1"] } });
       seenHeaders.clear();

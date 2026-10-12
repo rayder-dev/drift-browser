@@ -420,9 +420,18 @@ export class SettingsStore {
 
   /** Applies a patch, schedules a save and returns the settings now in effect. */
   update(patch: unknown): Settings {
+    const before = { ...this.current };
     applyPatch(this.current, patch);
     this.save();
+    for (const fn of this.listeners) fn(this.current, before);
     return this.current;
+  }
+
+  private readonly listeners: ((now: Settings, before: Settings) => void)[] = [];
+
+  /** Runs `fn` after every update, with the settings now and as they were just before. */
+  onChange(fn: (now: Settings, before: Settings) => void): void {
+    this.listeners.push(fn);
   }
 
   private save(): void {
