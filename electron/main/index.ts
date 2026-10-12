@@ -11,6 +11,10 @@ import { registerBookmarkCommands } from "./commands/bookmarks";
 import { INJECTED } from "./injected";
 import { installAdblock } from "./adblock";
 import { registerMediaCommands } from "./commands/media";
+import { registerPageIndexCommands } from "./commands/pageIndex";
+import { READING_PANEL_WIDTH, registerReadingCommands } from "./commands/reading";
+import { SavedArticlesStore } from "./reading/articles";
+import { PageIndexStore } from "./pageIndex/storage";
 import { registerSuspensionCommands } from "./commands/suspension";
 import { installPageProtections } from "./privacy/pageProtections";
 import { brandsScript, drivenUserAgent, installRequestPrivacy } from "./privacy/requestPrivacy";
@@ -76,9 +80,11 @@ if (!app.requestSingleInstanceLock()) {
       uiPreload: path.join(__dirname, "preload.cjs"),
     });
     const settings = new SettingsStore();
-    engine.insets = () => {
+    // Windows whose reading panel is open: the page makes room for it on the right.
+    const readingPanelWindows = new Set<string>();
+    engine.insets = (win) => {
       const { chromeHeight, sidebarInset } = layoutMetrics(settings.get());
-      return { top: chromeHeight, left: sidebarInset, right: 0, bottom: 0 };
+      return { top: chromeHeight, left: sidebarInset, right: readingPanelWindows.has(win.id) ? READING_PANEL_WIDTH : 0, bottom: 0 };
     };
     registerTabCommands(engine);
     registerSettingsCommands(engine, settings);
@@ -88,9 +94,11 @@ if (!app.requestSingleInstanceLock()) {
     engine.sessions.onSessionCreated((ses, key) => downloads.attach(ses, key.kind === "private"));
     registerDownloadCommands(engine, downloadsStore, downloads, settings);
     const history = new HistoryStore(profileDir);
-    registerHistoryCommands(engine, history);
+    const pageIndex = new PageIndexStore(profileDir);
+    registerHistoryCommands(engine, history, pageIndex);
+    registerPageIndexCommands(engine, pageIndex, () => settings.get());
     recordVisits(engine, history);
-    startHistoryRetention(engine, history, () => settings.get().historyRetentionDays);
+    startHistoryRetention(engine, history, () => settings.get().historyRetentionDays, (remaining) => pageIndex.retainUrls(remaining));
     const bookmarks = new BookmarksStore(profileDir);
     const bookmarkLock = new HiddenLock(profileDir);
     registerBookmarkCommands(engine, { bookmarks, folders: new FoldersStore(profileDir), lock: bookmarkLock });
@@ -109,6 +117,7 @@ if (!app.requestSingleInstanceLock()) {
     registerTabFeatureCommands(engine, settings, tabFlags);
     registerSuspensionCommands(engine, () => settings.get(), tabFlags);
     registerMediaCommands(engine);
+    registerReadingCommands(engine, new SavedArticlesStore(profileDir), readingPanelWindows);
     const permissionStore = new PermissionsStore(profileDir);
     installPageProtections(engine, settings, permissionStore);
     const permissions = new PermissionManager(
@@ -130,7 +139,7 @@ if (!app.requestSingleInstanceLock()) {
     registerPageOutputCommands(engine);
     registerImportExportCommands(engine, bookmarks, bookmarkLock, history);
     registerBookmarkletCommands(engine, bookmarks, bookmarkLock);
-    registerSiteDataCommands(engine, history, downloadsStore, { clearIndex: () => undefined }, discardPartialFiles);
+    registerSiteDataCommands(engine, history, downloadsStore, { clearIndex: (since) => (since === null ? pageIndex.clear() : pageIndex.clearSince(since)) }, discardPartialFiles);
     installContextMenu(engine, settings);
     const pageDialogs = new PageDialogs(engine);
     pageDialogs.install();

@@ -24,9 +24,10 @@ import darkMode from "./darkMode.inject.js";
 import fingerprint from "./fingerprint.inject.js";
 import proceduralInterpreter from "./proceduralInterpreter.inject.js";
 import webrtc from "./webrtc.inject.js";
+import readingExtract from "./readingExtract.inject.js";
 
 export const INJECTED = {
-  autoplay, darkMode, fingerprint, proceduralInterpreter, webrtc,
+  readingExtract, autoplay, darkMode, fingerprint, proceduralInterpreter, webrtc,
   feedsDetect, find, linkStatus, mediaControl, pageIndexExtract, pipInstall, pipSuppress, pipTrigger, suspension, throttle,
   translationCollect, translationPending, translationRevert, translationSample, translationSelection, translationWatch,
   cookieBannersUnlock, videoAdsSkip, youtubeAdsBlock,

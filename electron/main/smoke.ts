@@ -68,6 +68,14 @@ function startFixtureServer(size: number): Promise<Fixture> {
       res.writeHead(200, { "Content-Type": "text/html" });
       return void res.end(`<html><body><div class="smoke-ad" id="a1">ad</div><div id="smoke-ad-id">ad2</div><div id="plain">hello</div><img src="http://${host}:${port}/seen/adpic.gif"></body></html>`);
     }
+    if (name === "article.html") {
+      const para = (t: string) => `<p>${t} ${"filler words to make the paragraph long enough to count as article text. ".repeat(3)}</p>`;
+      res.writeHead(200, { "Content-Type": "text/html" });
+      return void res.end(
+        `<html><head><title>An article</title><link rel="alternate" type="application/rss+xml" href="/feed.xml" title="All posts"><link rel="alternate" hreflang="de" href="/de"></head>` +
+          `<body><nav>menu links</nav><article><h1>Big headline</h1>${para("Zanzibar tombstones first")}${para("second paragraph")}</article></body></html>`,
+      );
+    }
     if (name === "perm.html") {
       res.writeHead(200, { "Content-Type": "text/html" });
       return void res.end("<html><body>permissions</body></html>");
@@ -658,6 +666,43 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       await call("set_tab_playback_rate", { id: mtab.id, rate: null });
       rec("giving them back to the page clears the entry", ((await call("get_tab_media_settings", { id: mtab.id })) as { rate: unknown; volume: unknown }).rate === null);
       await call("close_tab", { id: mtab.id });
+
+      // Reading mode, saved articles, feed discovery and the page-text index on an article page.
+      await call("update_settings", { patch: { indexPageText: true } });
+      const art = (await call("create_tab", { url: srv.url("article.html") })) as TabInfo;
+      await sleep(3500);
+      const feedsFound = (await call("get_page_feeds", { id: art.id })) as { url: string; title: string }[];
+      rec("the page's feed is found, an alternate language is not", feedsFound.length === 1 && feedsFound[0].title === "All posts" && feedsFound[0].url.endsWith("/feed.xml"), JSON.stringify(feedsFound));
+      const textHits = (await call("search_page_text", { query: "zanzibar TOMBSTONES", limit: 5 })) as { url: string; snippet: string }[];
+      rec("a phrase from the page body finds the page", textHits.length === 1 && textHits[0].url.endsWith("article.html"), JSON.stringify(textHits));
+      await call("clear_page_text_index");
+      rec("clear_page_text_index forgets it", ((await call("search_page_text", { query: "zanzibar", limit: 5 })) as unknown[]).length === 0);
+      await call("update_settings", { patch: { indexPageText: false } });
+      let rmark = (await evs()).length;
+      await call("open_reading_mode", { id: art.id });
+      let content: { tabId: string; title: string; blocks: { type: string; text?: string }[] } | undefined;
+      for (let i = 0; i < 40 && !content; i++) {
+        content = (await evs()).slice(rmark).find((e) => e.event === "reading-mode-content")?.payload as typeof content;
+        if (!content) await sleep(100);
+      }
+      rec("reading mode extracts the article's headline and paragraphs", content?.tabId === art.id && content.blocks.some((b) => b.type === "heading" && b.text === "Big headline") && content.blocks.filter((b) => b.type === "paragraph").length === 2, JSON.stringify(content)?.slice(0, 200));
+      const readingBounds = engine.windows.get(engine.tabs.windowIdOf(art.id)!)!.pageBounds();
+      rec("the page makes room for the reading panel", readingBounds.width > 0 && readingBounds.x + readingBounds.width <= win.base.getContentBounds().width - 399, JSON.stringify(readingBounds));
+      const saved = (await call("save_article", { url: srv.url("article.html"), title: content!.title, siteName: "127.0.0.1", blocks: content!.blocks })) as { id: string };
+      rec("a saved article is listed and recognised", (await call("is_article_saved", { url: srv.url("article.html") })) === true && ((await call("list_saved_articles")) as unknown[]).length === 1);
+      const noted = (await call("update_saved_article_note", { id: saved.id, note: "mine" })) as { note: string } | null;
+      rec("a note is kept with the article", noted?.note === "mine");
+      await call("remove_saved_article", { id: saved.id });
+      rec("a removed article is gone", (await call("is_article_saved", { url: srv.url("article.html") })) === false);
+      await call("close_reading_mode");
+      const afterBounds = engine.windows.get(engine.tabs.windowIdOf(art.id)!)!.pageBounds();
+      rec("closing the panel gives the width back", afterBounds.width > readingBounds.width, `${afterBounds.width} vs ${readingBounds.width}`);
+      // An extraction nobody asked for is refused.
+      rmark = (await evs()).length;
+      await engine.tabs.webContentsOf(art.id)!.executeJavaScript(`window.__TAURI__.core.invoke("plugin:page-bridge|reading_mode_extract",{title:"x",siteName:"y",blocks:[]}).catch(function(){})`);
+      await sleep(500);
+      rec("an article a page sends unasked never reaches the panel", !(await evs()).slice(rmark).some((e) => e.event === "reading-mode-content"));
+      await call("close_tab", { id: art.id });
 
       // Screenshots of a tall page: one picture, and the page in screen-high tiles.
       const tall = (await call("create_tab", { url: srv.url("tall.html") })) as TabInfo;

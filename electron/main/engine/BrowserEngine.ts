@@ -123,11 +123,11 @@ export class BrowserEngine {
   }
 
   /** Where a tab's page sits inside the window. The app sets this from the layout settings. */
-  insets: () => Insets = () => ({ top: 124, left: 0, right: 0, bottom: 0 });
+  insets: (win: DriftWindow) => Insets = () => ({ top: 124, left: 0, right: 0, bottom: 0 });
 
   /** Puts every window's page where the current layout settings say. */
   relayout(): void {
-    for (const win of this.windows.all()) win.setInsets(this.insets());
+    for (const win of this.windows.all()) win.setInsets(this.insets(win));
   }
 
   async createWindow(opts: CreateWindowOptions = {}): Promise<DriftWindow> {
@@ -145,7 +145,7 @@ export class BrowserEngine {
     const win = new DriftWindow(this.windows.nextLabel(), chrome, { title: "Drift", width: 1200, height: 800, ...opts.bounds });
     win.incognito = opts.incognito === true;
     win.startUrl = opts.startUrl ?? null;
-    win.setInsets(this.insets());
+    win.setInsets(this.insets(win));
     this.windows.add(win);
     // Before the page loads: its first question is which tabs it already has.
     opts.beforeLoad?.(win);

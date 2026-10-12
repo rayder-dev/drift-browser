@@ -1,6 +1,7 @@
 import type { BrowserEngine } from "../engine/BrowserEngine";
 import type { HistoryStore } from "../history/storage";
 import { isWebContent } from "../lib/urlPolicy";
+import type { PageIndexStore } from "../pageIndex/storage";
 import { noArgs, optStr, record, str } from "../ipc/validate";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -14,7 +15,7 @@ function optCount(v: unknown, max: number): number | undefined {
 }
 
 /** Port of src-tauri/src/commands/history.rs (export and import follow with the file dialogs). */
-export function registerHistoryCommands(engine: BrowserEngine, history: HistoryStore): void {
+export function registerHistoryCommands(engine: BrowserEngine, history: HistoryStore, index?: Pick<PageIndexStore, "clear" | "removeUrl">): void {
   const everywhere = ["chrome", "overlay", "internal"] as const;
 
   engine.commands.register("get_history", {
@@ -26,13 +27,21 @@ export function registerHistoryCommands(engine: BrowserEngine, history: HistoryS
     handler: (a) => history.recentPage(a.query, a.offset ?? 0, a.limit ?? 500),
   });
 
-  engine.commands.register("clear_history", { allow: everywhere, validate: noArgs, handler: () => history.clear() });
+  engine.commands.register("clear_history", {
+    allow: everywhere,
+    validate: noArgs,
+    handler: () => {
+      history.clear();
+      index?.clear();
+    },
+  });
 
   engine.commands.register("remove_history_entry", {
     allow: everywhere,
     validate: (raw) => ({ url: str(record(raw).url) }),
     handler: (a) => {
       const removed = history.removeUrl(a.url) > 0;
+      if (removed) index?.removeUrl(a.url);
       if (removed) engine.broadcast("history-changed", null);
       return removed;
     },

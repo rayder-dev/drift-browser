@@ -35,6 +35,7 @@ const SCRIPTS = [
   ["autoplay.rs", "TEMPLATE", "autoplay"],
   ["webrtc.rs", "TEMPLATE", "webrtc"],
   ["fingerprint.rs", "TEMPLATE", "fingerprint"],
+  ["reader_mode.rs", "READING_EXTRACT_SCRIPT", "readingExtract"],
   // The interpreter for procedural cosmetic filters (:has-text, :xpath, …).
   ["adblock/procedural.rs", "INTERPRETER", "proceduralInterpreter"],
 ];
