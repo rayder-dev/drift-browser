@@ -158,6 +158,29 @@ async function downloadChecks(ctx: {
   }
 }
 
+/**
+ * Development aid (DRIFT_SHOT=<folder>): lets the real UI start up, then saves a picture of the
+ * window and the console errors it printed, to see what is still missing without clicking around.
+ */
+export async function runShot(engine: BrowserEngine, win: DriftWindow, outDir: string): Promise<void> {
+  fs.mkdirSync(outDir, { recursive: true });
+  const wc = win.chrome.webContents;
+  const messages: string[] = [];
+  wc.on("console-message", (e) => {
+    if (e.level === "error" || e.level === "warning") messages.push(`${e.level}: ${e.message}`.slice(0, 300));
+  });
+  await sleep(7000);
+  const img = await wc.capturePage();
+  fs.writeFileSync(path.join(outDir, "chrome.png"), img.toPNG());
+  const active = engine.tabs.activeOf(win.id);
+  const tabWc = active ? engine.tabs.webContentsOf(active) : undefined;
+  if (tabWc) fs.writeFileSync(path.join(outDir, "tab.png"), (await tabWc.capturePage()).toPNG());
+  fs.writeFileSync(path.join(outDir, "console.txt"), messages.join("\n"));
+  fs.writeFileSync(path.join(outDir, "tabs.json"), JSON.stringify(engine.tabs.list(win.id), null, 2));
+  console.log(`SHOT saved to ${outDir}: ${messages.length} console messages, ${engine.tabs.list(win.id).length} tabs`);
+  app.exit(0);
+}
+
 /** Phase 2 smoke test: the security rules and the tab engine, end to end. Run with DRIFT_SMOKE=1. */
 export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise<void> {
   const results: { name: string; ok: boolean; detail: string }[] = [];

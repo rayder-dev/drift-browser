@@ -8,6 +8,12 @@ import { FoldersStore } from "./bookmarks/folders";
 import { HiddenLock } from "./bookmarks/lock";
 import { BookmarksStore } from "./bookmarks/storage";
 import { registerBookmarkCommands } from "./commands/bookmarks";
+import { registerNewTabCommands } from "./commands/newtab";
+import { registerNotPortedCommands } from "./commands/notPorted";
+import { registerSessionCommands } from "./commands/session";
+import { registerWindowCommands } from "./commands/window";
+import { NewTabShortcutsStore } from "./newtab/storage";
+import { SessionStore } from "./workspaces/session";
 import { registerDownloadCommands } from "./commands/downloads";
 import { recordVisits, registerHistoryCommands, startHistoryRetention } from "./commands/history";
 import { DownloadManager } from "./downloads/manager";
@@ -17,6 +23,7 @@ import { HistoryStore } from "./history/storage";
 import { registerSettingsCommands } from "./commands/settings";
 import { ProfilesStore } from "./profiles/profiles";
 import { BrowserEngine } from "./engine/BrowserEngine";
+import { layoutMetrics } from "./settings/layout";
 import { SettingsStore } from "./settings/settings";
 import { flushAll } from "./storage/atomicFile";
 
@@ -47,6 +54,10 @@ if (!app.requestSingleInstanceLock()) {
       uiPreload: path.join(__dirname, "preload.cjs"),
     });
     const settings = new SettingsStore();
+    engine.insets = () => {
+      const { chromeHeight, sidebarInset } = layoutMetrics(settings.get());
+      return { top: chromeHeight, left: sidebarInset, right: 0, bottom: 0 };
+    };
     registerTabCommands(engine);
     registerSettingsCommands(engine, settings);
     registerProfileCommands(engine, profiles);
@@ -63,7 +74,17 @@ if (!app.requestSingleInstanceLock()) {
       folders: new FoldersStore(profileDir),
       lock: new HiddenLock(profileDir),
     });
+    registerWindowCommands(engine);
+    registerSessionCommands(engine, new SessionStore(profileDir));
+    registerNewTabCommands(engine, new NewTabShortcutsStore(profileDir), history);
+    // Last: it only fills in names nothing above has handled yet.
+    const notPorted = registerNotPortedCommands(engine);
+    console.info(`not ported yet (answering with "nothing"): ${notPorted.join(", ")}`);
     const win = await engine.createWindow();
+    if (process.env.DRIFT_SHOT) {
+      const { runShot } = await import("./smoke");
+      await runShot(engine, win, process.env.DRIFT_SHOT);
+    }
     if (process.env.DRIFT_SMOKE === "1") {
       const { runSmoke } = await import("./smoke");
       await runSmoke(engine, win);

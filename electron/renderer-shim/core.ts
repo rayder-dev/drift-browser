@@ -2,6 +2,8 @@
 import type { DriftEvent } from "../shared/ipc";
 
 export interface DriftBridge {
+  /** Name of this page: "main"/"win-N" (a window's chrome) or "tab-<id>". */
+  label: string;
   invoke(cmd: string, args?: unknown): Promise<unknown>;
   onEvent(cb: (e: DriftEvent) => void): () => void;
 }

@@ -24,13 +24,48 @@ export class DriftWindow {
   /** Session shared by this window's private tabs; created on first use. */
   privateKey: SessionKey | null = null;
   private shown: WebContentsView | null = null;
+  /** Set once the window is really being closed, so the close handler lets it through. */
+  private forceClose = false;
+  private visible = false;
 
-  constructor(chrome: WebContentsView, opts: { title: string; width: number; height: number }) {
+  /** `label` is what the UI calls this window: "main" for the first, "win-N" for the rest. */
+  constructor(readonly label: string, chrome: WebContentsView, opts: { title: string; width: number; height: number }) {
     this.chrome = chrome;
-    this.base = new BaseWindow({ title: opts.title, width: opts.width, height: opts.height });
+    // Hidden until the UI says it has drawn itself (`chrome_ready`), so there is no blank flash.
+    this.base = new BaseWindow({ title: opts.title, width: opts.width, height: opts.height, show: false });
     this.base.contentView.addChildView(chrome);
-    this.base.on("resize", () => this.layout());
+    this.base.on("resize", () => {
+      this.layout();
+      this.send("window-resized", null);
+    });
+    this.base.on("maximize", () => this.send("window-resized", null));
+    this.base.on("unmaximize", () => this.send("window-resized", null));
+    // Closing is the page's decision: it saves the open tabs and then asks to be destroyed.
+    this.base.on("close", (e) => {
+      if (this.forceClose) return;
+      e.preventDefault();
+      this.send("window-close-requested", null);
+      // If the page never answers (it crashed, or has not loaded), the window must still close.
+      setTimeout(() => this.destroy(), 5000).unref();
+    });
     this.layout();
+    // The same safeguard for showing: a UI that never reports ready must not leave no window at all.
+    setTimeout(() => this.reveal(), 4000).unref();
+    this.base.once("closed", () => (this.visible = false));
+  }
+
+  /** Makes the window itself visible; only the first call does anything. */
+  reveal(): void {
+    if (this.visible || this.base.isDestroyed()) return;
+    this.visible = true;
+    this.base.show();
+  }
+
+  /** Closes the window for good, without asking the page again. */
+  destroy(): void {
+    if (this.base.isDestroyed()) return;
+    this.forceClose = true;
+    this.base.close();
   }
 
   /** Puts `view` on screen in place of the current one (null hides the current one). */
@@ -73,6 +108,17 @@ export class DriftWindow {
 
 export class WindowManager {
   private readonly windows = new Map<string, DriftWindow>();
+  private opened = 0;
+
+  /** "main" for the first window of the run, "win-2", "win-3"... for the ones after it. */
+  nextLabel(): string {
+    this.opened++;
+    return this.opened === 1 ? "main" : `win-${this.opened}`;
+  }
+
+  byLabel(label: string): DriftWindow | undefined {
+    return this.all().find((w) => w.label === label);
+  }
 
   add(win: DriftWindow): void {
     this.windows.set(win.id, win);

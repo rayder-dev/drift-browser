@@ -79,6 +79,12 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     return this.active.get(windowId);
   }
 
+  /** The tab a webContents belongs to, if it is one of ours. */
+  tabOf(wc: WebContents): { id: string; windowId: string } | undefined {
+    for (const t of this.tabs.values()) if (t.view.webContents === wc) return { id: t.info.id, windowId: t.windowId };
+    return undefined;
+  }
+
   /** For the extension adapter and the task manager only. */
   webContentsOf(id: string): WebContents | undefined {
     return this.tabs.get(id)?.view.webContents;

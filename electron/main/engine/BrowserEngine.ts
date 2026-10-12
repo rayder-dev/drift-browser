@@ -1,11 +1,11 @@
-import { WebContentsView, webContents, type WebContents } from "electron";
+import { WebContentsView, ipcMain, webContents, type WebContents } from "electron";
 import { EVENT_CHANNEL } from "../../shared/ipc";
 import { CommandRegistry } from "../ipc/registry";
 import { registerAppProtocol } from "../app-protocol";
 import { lockUiNavigation } from "../security";
 import { SessionManager } from "./SessionManager";
 import { TabManager } from "./TabManager";
-import { DriftWindow, WindowManager } from "./WindowManager";
+import { DriftWindow, WindowManager, type Insets } from "./WindowManager";
 
 export interface EngineConfig {
   /** Folder with the built UI (Vite output). */
@@ -30,6 +30,10 @@ export class BrowserEngine {
     this.sessions.onSessionCreated((ses) => registerAppProtocol(ses, cfg.distDir));
     this.tabs = new TabManager(this.windows, this.sessions, cfg.uiPreload, (wc) => this.registerUi(wc));
     this.commands.install((wc) => this.uiContents.has(wc.id));
+    // A page asks once, synchronously at load, who it is: the preload needs the answer before any script runs.
+    ipcMain.on("drift:label", (e) => {
+      e.returnValue = this.uiContents.has(e.sender.id) ? this.labelOf(e.sender) : "unknown";
+    });
     const to = (windowId: string, event: string, payload: unknown) => this.windows.get(windowId)?.send(event, payload);
     // Event names and payloads are the ones the React UI already listens for.
     this.tabs.on("created", (tab, w, background) => to(w, "tab-created", { ...tab, background }));
@@ -50,12 +54,45 @@ export class BrowserEngine {
     return this.uiContents.has(wc.id);
   }
 
+  /** The window a UI page belongs to: its own chrome, or the window its tab sits in. */
+  windowOf(wc: WebContents): DriftWindow | undefined {
+    const chrome = this.windows.ofChrome(wc);
+    if (chrome) return chrome;
+    const tab = this.tabs.tabOf(wc);
+    return tab ? this.windows.get(tab.windowId) : undefined;
+  }
+
+  /** What the UI calls this page: "main"/"win-N" for a window's chrome, "tab-<id>" for a tab. */
+  labelOf(wc: WebContents): string {
+    const chrome = this.windows.ofChrome(wc);
+    if (chrome) return chrome.label;
+    const tab = this.tabs.tabOf(wc);
+    return tab ? `tab-${tab.id}` : "unknown";
+  }
+
+  /** Sends an event to the page with that label (a window's chrome or a tab). */
+  emitTo(label: string, event: string, payload: unknown): void {
+    const win = this.windows.byLabel(label);
+    if (win) return win.send(event, payload);
+    const id = label.startsWith("tab-") ? label.slice(4) : null;
+    const wc = id ? this.tabs.webContentsOf(id) : undefined;
+    if (wc && !wc.isDestroyed()) wc.send(EVENT_CHANNEL, { event, payload });
+  }
+
   /** Sends an event to every open browser page (chrome views and internal pages). */
   broadcast(event: string, payload: unknown): void {
     for (const id of this.uiContents) {
       const wc = webContents.fromId(id);
       if (wc && !wc.isDestroyed()) wc.send(EVENT_CHANNEL, { event, payload });
     }
+  }
+
+  /** Where a tab's page sits inside the window. The app sets this from the layout settings. */
+  insets: () => Insets = () => ({ top: 124, left: 0, right: 0, bottom: 0 });
+
+  /** Puts every window's page where the current layout settings say. */
+  relayout(): void {
+    for (const win of this.windows.all()) win.setInsets(this.insets());
   }
 
   async createWindow(): Promise<DriftWindow> {
@@ -70,7 +107,8 @@ export class BrowserEngine {
     });
     this.registerUi(chrome.webContents);
     lockUiNavigation(chrome.webContents);
-    const win = new DriftWindow(chrome, { title: "Drift", width: 1200, height: 800 });
+    const win = new DriftWindow(this.windows.nextLabel(), chrome, { title: "Drift", width: 1200, height: 800 });
+    win.setInsets(this.insets());
     this.windows.add(win);
     await chrome.webContents.loadURL("drift-app://app/index.html");
     return win;
