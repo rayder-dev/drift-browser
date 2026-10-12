@@ -1,0 +1,79 @@
+import { app } from "electron";
+import type { TabInfo } from "../shared/ipc";
+import type { BrowserEngine } from "./engine/BrowserEngine";
+import type { DriftWindow } from "./engine/WindowManager";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Phase 2 smoke test: the security rules and the tab engine, end to end. Run with DRIFT_SMOKE=1. */
+export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise<void> {
+  const results: { name: string; ok: boolean; detail: string }[] = [];
+  const rec = (name: string, ok: boolean, detail = "") => {
+    results.push({ name, ok, detail });
+    console.log(ok ? "PASS" : "FAIL", name, detail ? `- ${detail}` : "");
+  };
+  const chrome = win.chrome.webContents;
+  const call = (cmd: string, args?: unknown) =>
+    chrome.executeJavaScript(`window.__drift.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args ?? null)})`);
+  const rejects = async (name: string, p: Promise<unknown>) => {
+    try {
+      await p;
+      rec(name, false, "was accepted");
+    } catch (e) {
+      rec(name, true, String((e as Error).message).slice(0, 90));
+    }
+  };
+
+  try {
+    rec("chrome page has the bridge", (await chrome.executeJavaScript("typeof window.__drift")) === "object");
+
+    // The real UI may open its own first tab on startup; count relative to what is there.
+    await sleep(2000);
+    const base = engine.tabs.list(win.id).length;
+    const tab = (await call("create_tab", { url: "https://example.com" })) as TabInfo;
+    await sleep(2500);
+    const wc = engine.tabs.webContentsOf(tab.id)!;
+    rec("create_tab via IPC opens a web tab", engine.tabs.list(win.id).length === base + 1 && wc.getURL().startsWith("https://example.com"), wc.getURL());
+    rec("web tab has NO bridge", (await wc.executeJavaScript("typeof window.__drift")) === "undefined");
+    rec("web tab has no node", (await wc.executeJavaScript("typeof require + typeof process")) === "undefinedundefined");
+
+    await rejects("unknown command refused", call("does_not_exist"));
+    await rejects("bad argument type refused", call("switch_tab", { id: 5 }));
+    await rejects("file:// navigation refused", call("navigate_to", { id: tab.id, url: "file:///c:/windows/win.ini" }));
+    await rejects("javascript: navigation refused", call("navigate_to", { id: tab.id, url: "javascript:alert(1)" }));
+    await rejects("drift-app:// from web tab refused", call("navigate_to", { id: tab.id, url: "drift-app://app/settings.html" }));
+    await rejects("untrusted sender url refused", engine.commands.dispatch(wc, "https://evil.example/", true, { cmd: "create_tab" }));
+    await rejects(
+      "chrome-only command from an internal page refused",
+      engine.commands.dispatch(wc, "drift-app://app/settings.html", true, { cmd: "create_tab" }),
+    );
+    await rejects("sub-frame caller refused", engine.commands.dispatch(wc, "drift-app://app/index.html", false, { cmd: "create_tab" }));
+
+    const settings = (await call("create_tab", { url: "browser://settings" })) as TabInfo;
+    await sleep(1500);
+    const swc = engine.tabs.webContentsOf(settings.id)!;
+    rec("internal page served from drift-app://", swc.getURL().startsWith("drift-app://app/settings.html"), swc.getURL());
+    rec("internal page keeps its browser:// address", engine.tabs.get(settings.id)?.url === "browser://settings", engine.tabs.get(settings.id)?.url);
+    rec("internal page has the bridge", (await swc.executeJavaScript("typeof window.__drift")) === "object");
+
+    await call("navigate_to", { id: settings.id, url: "https://example.org" });
+    await sleep(2500);
+    const swc2 = engine.tabs.webContentsOf(settings.id)!;
+    rec("internal tab -> web swaps to a bridge-less view", (await swc2.executeJavaScript("typeof window.__drift")) === "undefined", swc2.getURL());
+
+    const priv = (await call("create_tab", { url: "https://example.com", incognito: true })) as TabInfo;
+    await sleep(1500);
+    const pses = engine.tabs.webContentsOf(priv.id)!.session;
+    rec("private tab uses a non-persistent session", !pses.isPersistent() && pses !== wc.session, `persistent=${pses.isPersistent()}`);
+    rec("regular tabs share one session", wc.session === swc2.session);
+
+    await call("close_tab", { id: priv.id });
+    await call("close_tab", { id: settings.id });
+    rec("close_tab removes the tabs it was asked to", engine.tabs.list(win.id).length === base + 1, `tabs=${engine.tabs.list(win.id).length}`);
+  } catch (e) {
+    rec("smoke run", false, String(e));
+  }
+
+  console.log(`DONE ${results.filter((r) => r.ok).length}/${results.length} passed`);
+  app.exit(results.every((r) => r.ok) ? 0 : 1);
+}

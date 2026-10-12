@@ -1,14 +1,33 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { fileURLToPath } from "node:url";
 
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
-export default defineConfig(async () => ({
+// `vite build --mode electron` builds the same UI for the Electron shell: the four
+// @tauri-apps/api modules the UI uses are swapped for electron/renderer-shim/*,
+// and the output goes where the Electron main process serves it from.
+const shim = (name: string) => fileURLToPath(new URL(`./electron/renderer-shim/${name}.ts`, import.meta.url));
+
+export default defineConfig(async ({ mode }) => ({
   plugins: [react()],
 
+  resolve:
+    mode === "electron"
+      ? {
+          alias: {
+            "@tauri-apps/api/core": shim("core"),
+            "@tauri-apps/api/event": shim("event"),
+            "@tauri-apps/api/window": shim("window"),
+            "@tauri-apps/api/webview": shim("webview"),
+          },
+        }
+      : undefined,
+
   build: {
+    outDir: mode === "electron" ? "dist-electron/ui" : "dist",
     rollupOptions: {
       input: {
         main: "index.html",
