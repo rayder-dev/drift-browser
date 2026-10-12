@@ -1,0 +1,33 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Drift UI</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 82px; background: #1c1d22; color: #e6e6ea; font: 13px system-ui, sans-serif; overflow: hidden; user-select: none; }
+  #tabs { display: flex; gap: 2px; height: 38px; padding: 6px 6px 0; align-items: flex-end; }
+  .tab { display: flex; align-items: center; gap: 6px; max-width: 220px; min-width: 60px; flex: 1; height: 32px; padding: 0 8px; background: #2a2b32; border-radius: 8px 8px 0 0; cursor: default; }
+  .tab.active { background: #383a44; }
+  .tab .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab button { background: none; border: 0; color: inherit; cursor: pointer; opacity: .6; }
+  .tab button:hover { opacity: 1; }
+  #bar { display: flex; gap: 6px; padding: 4px 8px; background: #383a44; height: 44px; align-items: center; }
+  #bar button { background: #2a2b32; color: inherit; border: 0; border-radius: 6px; height: 28px; min-width: 30px; cursor: pointer; }
+  #bar button:disabled { opacity: .35; cursor: default; }
+  #addr { flex: 1; height: 28px; border-radius: 14px; border: 0; padding: 0 14px; background: #1c1d22; color: inherit; outline: none; }
+  #newtab { align-self: center; background: none; border: 0; color: inherit; font-size: 18px; cursor: pointer; padding: 0 8px; }
+</style>
+</head>
+<body>
+<div id="tabs"></div>
+<div id="bar">
+  <button id="back">&larr;</button><button id="fwd">&rarr;</button><button id="reload">&#8635;</button>
+  <input id="addr" spellcheck="false" placeholder="Search or enter address">
+  <button id="dev">DevTools</button>
+</div>
+<script src="ui.js"></script>
+</body>
+</html>
