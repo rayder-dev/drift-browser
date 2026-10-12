@@ -7,6 +7,14 @@ export interface PageContext {
   windowId: string;
 }
 
+/** A question a page asks with a JavaScript dialog. */
+export interface PageDialog {
+  kind: "alert" | "confirm" | "prompt" | "beforeunload";
+  message: string;
+  defaultText: string;
+  url: string;
+}
+
 /** Returns the source to run in a page, or null when the feature is off for it. */
 export type ScriptProvider = (ctx: PageContext) => string | null;
 
@@ -45,6 +53,11 @@ const PRELUDE = `(function () {
     enumerable: false,
   });
   Object.defineProperty(window, "__driftBridgeReady", { value: true, enumerable: false });
+  // Electron does not support prompt(): it throws, which breaks the page. A refusal (null, as if the
+  // person cancelled) lets the page carry on. alert() and confirm() are taken over by the browser.
+  try {
+    Object.defineProperty(window, "prompt", { value: function prompt() { return null; }, writable: true, configurable: true });
+  } catch (e) {}
   var tauri = { core: { invoke: invoke } };
   Object.defineProperty(window, "__TAURI__", { value: tauri, enumerable: false, configurable: true });
   Object.defineProperty(window, "__TAURI_INTERNALS__", { value: { invoke: invoke }, enumerable: false, configurable: true });
@@ -59,6 +72,15 @@ const PRELUDE = `(function () {
 export class PageScripts {
   private readonly providers: { name: string; provide: ScriptProvider }[] = [];
   private readonly handlers = new Map<string, BridgeHandler>();
+  private dialogHandler: ((ctx: PageContext, dialog: PageDialog, answer: (accept: boolean, text?: string) => void) => void) | null = null;
+
+  /**
+   * Takes over alert, confirm, prompt and the leave-page question, so the browser can show them
+   * itself. The page stays blocked until `answer` is called.
+   */
+  onDialog(handler: NonNullable<PageScripts["dialogHandler"]>): void {
+    this.dialogHandler = handler;
+  }
 
   /** Adds a script. Providers run in the order they were added. */
   provide(name: string, provide: ScriptProvider): void {
@@ -75,8 +97,20 @@ export class PageScripts {
   async install(wc: WebContents, ctx: PageContext): Promise<void> {
     const dbg = wc.debugger;
     if (!dbg.isAttached()) dbg.attach("1.3");
-    dbg.on("message", (_e, method, params: { name?: string; payload?: string; executionContextId?: number }) => {
+    dbg.on("message", (_e, method, params: { name?: string; payload?: string; executionContextId?: number; type?: string; message?: string; defaultPrompt?: string; url?: string }) => {
       if (method === "Runtime.bindingCalled" && params.name === "__driftReport") void this.answer(wc, ctx, params);
+      if (method === "Page.javascriptDialogOpening" && this.dialogHandler) {
+        const dialog: PageDialog = {
+          kind: params.type === "confirm" || params.type === "prompt" || params.type === "beforeunload" ? params.type : "alert",
+          message: params.message ?? "",
+          defaultText: params.defaultPrompt ?? "",
+          url: params.url ?? "",
+        };
+        this.dialogHandler(ctx, dialog, (accept, text) => {
+          if (wc.isDestroyed() || !wc.debugger.isAttached()) return;
+          void wc.debugger.sendCommand("Page.handleJavaScriptDialog", { accept, promptText: text }).catch(() => undefined);
+        });
+      }
     });
     await dbg.sendCommand("Runtime.enable");
     await dbg.sendCommand("Runtime.addBinding", { name: "__driftReport" });

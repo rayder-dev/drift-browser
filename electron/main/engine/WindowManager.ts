@@ -102,6 +102,11 @@ export class DriftWindow {
     this.raiseOverlay();
   }
 
+  /** Where the page on screen is inside the window (what a position inside the page is relative to). */
+  pageBounds(): { x: number; y: number; width: number; height: number } {
+    return this.shown ? this.shown.getBounds() : { x: this.insets.left, y: this.insets.top, width: 0, height: 0 };
+  }
+
   /** Keeps an open overlay above whatever page was just put on screen. */
   raiseOverlay(): void {
     if (!this.overlay || this.overlayKind === null) return;

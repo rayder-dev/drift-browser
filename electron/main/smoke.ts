@@ -28,6 +28,15 @@ function startFixtureServer(size: number): Promise<Fixture> {
       res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": 4 });
       return void res.end("MZ\0\0");
     }
+    if (name === "auth") {
+      const given = /^Basic (.+)$/.exec(String(req.headers.authorization ?? ""))?.[1];
+      if (given && Buffer.from(given, "base64").toString() === "alice:secret") {
+        res.writeHead(200, { "Content-Type": "text/html" });
+        return void res.end("<html><head><title>welcome alice</title></head><body>welcome</body></html>");
+      }
+      res.writeHead(401, { "WWW-Authenticate": 'Basic realm="fixture"', "Content-Type": "text/html" });
+      return void res.end("<html><body>denied</body></html>");
+    }
     if (name === "perm.html") {
       res.writeHead(200, { "Content-Type": "text/html" });
       return void res.end("<html><body>permissions</body></html>");
@@ -306,6 +315,53 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("a page reports its audio through the bridge", audioEv?.payload.playing === true && audioEv?.payload.id === tab.id);
     rec("the bridge answers a request the page waits for", (await wc.executeJavaScript("window.__TAURI__.core.invoke('plugin:page-bridge|no_such_command').then(() => 'answered')")) === "answered");
     rec("a media-playing tab shows in the audible list", ((await call("list_audible_tabs")) as { id: string; playing: boolean }[]).some((t) => t.id === tab.id && t.playing));
+
+    // A page's own dialogs and sign-in request are shown by the browser, not the system.
+    {
+      const evs = async () => (await chrome.executeJavaScript("window.__ev")) as Ev[];
+      const waitDialog = async (from: number) => {
+        for (let i = 0; i < 40; i++) {
+          const d = (await evs()).slice(from).find((e) => e.event === "page-dialog");
+          if (d) return d.payload as { id: number; kind: string; message: string; defaultText: string; tabId: string };
+          await sleep(100);
+        }
+        return null;
+      };
+      let mark = (await evs()).length;
+      const alerted = wc.executeJavaScript("alert('hello there'); 'after-alert'");
+      const d1 = await waitDialog(mark);
+      rec("alert() becomes a page-dialog for the browser to show", d1?.kind === "alert" && d1?.message === "hello there" && d1?.tabId === tab.id, JSON.stringify(d1));
+      await call("answer_page_dialog", { id: d1!.id, accept: true });
+      rec("the page is released when the dialog is answered", (await alerted) === "after-alert");
+
+      mark = (await evs()).length;
+      const confirmed = wc.executeJavaScript("confirm('sure?')");
+      const d2 = await waitDialog(mark);
+      await call("answer_page_dialog", { id: d2!.id, accept: false });
+      rec("confirm() returns false when declined", d2?.kind === "confirm" && (await confirmed) === false);
+      mark = (await evs()).length;
+      const confirmed2 = wc.executeJavaScript("confirm('sure?')");
+      await call("answer_page_dialog", { id: (await waitDialog(mark))!.id, accept: true });
+      rec("confirm() returns true when accepted", (await confirmed2) === true);
+
+      // Electron cannot do prompt(); the page gets "cancelled" instead of an exception.
+      rec("prompt() answers null instead of throwing (Electron has no prompt)", (await wc.executeJavaScript("(function(){ try { return prompt('name?', 'dflt'); } catch (e) { return 'threw'; } })()")) === null);
+      await rejects("a dialog id must be a number", call("answer_page_dialog", { id: "1", accept: true }));
+      await call("answer_page_dialog", { id: 987654, accept: true });
+      rec("answering an unknown dialog is harmless", true);
+
+      // HTTP sign-in.
+      const authSrv = await startFixtureServer(10);
+      mark = (await evs()).length;
+      const authTab = (await call("create_tab", { url: authSrv.url("auth") })) as TabInfo;
+      const d4 = await waitDialog(mark);
+      rec("a sign-in request is offered as an auth dialog", d4?.kind === "auth" && d4?.message.includes("fixture"), JSON.stringify(d4));
+      await call("answer_page_dialog", { id: d4!.id, accept: true, username: "alice", password: "secret" });
+      await sleep(1500);
+      rec("the right user name and password open the page", engine.tabs.webContentsOf(authTab.id)?.getTitle() === "welcome alice", engine.tabs.webContentsOf(authTab.id)?.getTitle());
+      await call("close_tab", { id: authTab.id });
+      authSrv.close();
+    }
 
     // Zoom, mute, pin, find, reload.
     await call("set_zoom", { id: tab.id, factor: 1.5 });

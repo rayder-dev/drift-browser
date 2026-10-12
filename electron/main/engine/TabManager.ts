@@ -74,6 +74,13 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     super();
   }
 
+  private readonly viewHooks: ((wc: WebContents, info: TabInfo) => void)[] = [];
+
+  /** Runs `fn` for the page of every web tab, including the pages that replace one, as it is created. */
+  onView(fn: (wc: WebContents, info: TabInfo) => void): void {
+    this.viewHooks.push(fn);
+  }
+
   /** Tabs closed in each window, newest last, so "reopen closed tab" can bring them back. */
   private readonly closedTabs = new Map<string, { url: string; title: string }[]>();
 
@@ -248,6 +255,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       lockTabNavigation(wc, (u) => this.create({ windowId: rec.windowId, url: u, incognito }));
     }
     this.watch(rec);
+    if (internalUrl === null) for (const hook of this.viewHooks) hook(wc, rec.info);
     if (internalUrl !== null) {
       void wc.loadURL(internalUrl);
     } else {
