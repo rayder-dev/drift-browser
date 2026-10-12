@@ -9,6 +9,9 @@ import { HiddenLock } from "./bookmarks/lock";
 import { BookmarksStore } from "./bookmarks/storage";
 import { registerBookmarkCommands } from "./commands/bookmarks";
 import { INJECTED } from "./injected";
+import { registerPermissionCommands } from "./commands/permissions";
+import { PermissionManager } from "./permissions/manager";
+import { PermissionsStore } from "./permissions/storage";
 import { TabFlags, registerTabFeatureCommands } from "./commands/tabFeatures";
 import { registerOverlayCommands } from "./commands/overlay";
 import { registerSuggestionCommands } from "./commands/suggestions";
@@ -83,6 +86,23 @@ if (!app.requestSingleInstanceLock()) {
     engine.scripts.provide("find", () => INJECTED.find);
     engine.scripts.provide("suspension", () => INJECTED.suspension);
     registerTabFeatureCommands(engine, settings, new TabFlags());
+    const permissionStore = new PermissionsStore(profileDir);
+    const permissions = new PermissionManager(
+      permissionStore,
+      (wc) => {
+        const t = engine.tabs.tabOf(wc);
+        const info = t && engine.tabs.get(t.id);
+        return info ? { id: info.id, incognito: info.incognito } : undefined;
+      },
+      (tabId, request) => {
+        const windowId = engine.tabs.windowIdOf(tabId);
+        if (windowId) engine.windows.get(windowId)?.send("permission-requested", request);
+      },
+    );
+    engine.sessions.onSessionCreated((ses, key) => permissions.attach(ses, key.kind === "private"));
+    engine.tabs.on("closed", (id) => permissions.releaseForTab(id));
+    app.on("before-quit", () => permissions.releaseAll());
+    registerPermissionCommands(engine, permissionStore, permissions);
     registerWindowCommands(engine);
     registerOverlayCommands(engine);
     registerSessionCommands(engine, new SessionStore(profileDir));

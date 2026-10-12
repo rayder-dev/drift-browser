@@ -28,6 +28,10 @@ function startFixtureServer(size: number): Promise<Fixture> {
       res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": 4 });
       return void res.end("MZ\0\0");
     }
+    if (name === "perm.html") {
+      res.writeHead(200, { "Content-Type": "text/html" });
+      return void res.end("<html><body>permissions</body></html>");
+    }
     if (name === "fake.zip") {
       const html = "<html><body>please log in</body></html>";
       res.writeHead(200, { "Content-Type": "text/html", "Content-Disposition": 'attachment; filename="fake.zip"', "Content-Length": html.length });
@@ -247,7 +251,7 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
 
     // Settings: defaults, limits, lockstep and tolerance for bad input.
     const s0 = (await call("get_settings")) as Record<string, unknown>;
-    rec("get_settings returns the defaults", s0.sidebarWidth === 160 && s0.searchEngine === "google" && s0.startupMode === "restore-session");
+    rec("get_settings returns the defaults", s0.sidebarWidth === 160 && s0.searchEngine === "google" && s0.startupMode === "restore-session", JSON.stringify([s0.sidebarWidth, s0.searchEngine, s0.startupMode]));
     const s1 = (await call("update_settings", { patch: { sidebarWidth: 99999, previewAnimationSpeedMs: -5, suspendAfterMinutes: 0 } })) as Record<string, unknown>;
     rec("numeric settings are clamped", s1.sidebarWidth === 480 && s1.previewAnimationSpeedMs === 0 && s1.suspendAfterMinutes === 1, JSON.stringify([s1.sidebarWidth, s1.previewAnimationSpeedMs, s1.suspendAfterMinutes]));
     const s2 = (await call("update_settings", { patch: { sidebarWidth: "wide", notASetting: 1, adblockEnabled: "yes", httpsOnlyAllowlist: ["https://WWW.Example.com:8080/a?b"] } })) as Record<string, unknown>;
@@ -371,6 +375,74 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     const geo = ((await call("get_settings")) as { windowGeometry: { width: number } | null }).windowGeometry;
     rec("save_window_geometry stores where the window is", !!geo && geo.width > 100);
     await call("set_tab_pinned", { id: tab.id, pinned: false });
+
+    // Site permissions: asked, answered, remembered, and never remembered for a private tab.
+    {
+      const srv = await startFixtureServer(10);
+      const origin = new URL(srv.url("perm.html")).origin;
+      const evs = async () => (await chrome.executeJavaScript("window.__ev")) as Ev[];
+      const askNotif = (target: Electron.WebContents) => target.executeJavaScript("Notification.requestPermission()");
+      const waitRequest = async (from: number) => {
+        for (let i = 0; i < 40; i++) {
+          const r = (await evs()).slice(from).find((e) => e.event === "permission-requested");
+          if (r) return r.payload as { requestId: string; origin: string; kind: string };
+          await sleep(100);
+        }
+        return null;
+      };
+      const ptab = (await call("create_tab", { url: srv.url("perm.html") })) as TabInfo;
+      await sleep(2000);
+      const pwc = engine.tabs.webContentsOf(ptab.id)!;
+      // Electron has no "ask" state to show a page: until decided, a site sees "denied" (but can still ask).
+      rec("nothing is allowed before a decision", (await pwc.executeJavaScript("Notification.permission")) !== "granted");
+
+      let mark = (await evs()).length;
+      const pending = askNotif(pwc);
+      const req = await waitRequest(mark);
+      rec("a notification request becomes a prompt for the site", req?.origin === origin && req?.kind === "notifications", JSON.stringify(req));
+      await call("respond_to_permission", { requestId: req!.requestId, allow: false, remember: true });
+      rec("answering no and remembering refuses the page", (await pending) === "denied");
+      rec("the answer was stored for the site", (await call("get_permission", { origin, kind: "notifications" })) === "deny");
+      mark = (await evs()).length;
+      rec("a remembered no is answered without asking again", (await askNotif(pwc)) === "denied" && !(await evs()).slice(mark).some((e) => e.event === "permission-requested"));
+
+      await call("set_permission", { origin, kind: "notifications", value: "allow" });
+      rec("changing the decision to allow takes effect at once", (await pwc.executeJavaScript("Notification.permission")) === "granted");
+      rec("list_permissions and list_all_permissions show it", (await call("list_permissions", { origin })) !== null && ((await call("list_all_permissions")) as [string, unknown][]).some(([o]) => o === origin));
+
+      // A private tab never uses the stored decision and never stores its own.
+      const ptabPrivate = (await call("create_tab", { url: srv.url("perm.html"), incognito: true })) as TabInfo;
+      await sleep(2000);
+      const prvWc = engine.tabs.webContentsOf(ptabPrivate.id)!;
+      rec("a private tab does not inherit an allow", (await prvWc.executeJavaScript("Notification.permission")) !== "granted");
+      mark = (await evs()).length;
+      const pend2 = askNotif(prvWc);
+      const req2 = await waitRequest(mark);
+      rec("a private tab asks even though the site is allowed", !!req2);
+      await call("respond_to_permission", { requestId: req2!.requestId, allow: true, remember: true });
+      rec("a private answer lets the page through", (await pend2) === "granted");
+      await call("set_permission", { origin, kind: "notifications", value: "deny" });
+      rec("a private 'remember' did not change the stored decision", (await call("get_permission", { origin, kind: "notifications" })) === "deny");
+
+      await call("remove_permission", { origin, kind: "notifications" });
+      rec("remove_permission goes back to asking", (await call("get_permission", { origin, kind: "notifications" })) === "ask");
+      await call("set_permission", { origin, kind: "camera", value: "allow" });
+      await call("remove_all_permissions_for_origin", { origin });
+      rec("remove_all_permissions_for_origin clears the site", (await call("list_permissions", { origin })) !== undefined && Object.keys((await call("list_permissions", { origin })) as object).length === 0);
+      await rejects("an unknown permission kind is refused", call("get_permission", { origin, kind: "telepathy" }));
+      await rejects("an unknown value is refused", call("set_permission", { origin, kind: "camera", value: "maybe" }));
+
+      await call("close_tab", { id: ptab.id });
+      await call("close_tab", { id: ptabPrivate.id });
+      // The real UI keeps a queue of prompts and shows the next when one closes. These were answered
+      // by command rather than in the panel, so close what it shows until it has nothing left.
+      for (let i = 0; i < 10; i++) {
+        await call("hide_overlay");
+        await sleep(300);
+        if (win.overlayKind === null) break;
+      }
+      srv.close();
+    }
 
     // Downloads, against a local server that supports Range and can be slow enough to pause.
     await downloadChecks({ engine, call, rec, rejects, tabWc: wc, events: () => chrome.executeJavaScript("window.__ev") as Promise<Ev[]> });
