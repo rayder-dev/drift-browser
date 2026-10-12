@@ -111,6 +111,12 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("reset removes the hidden items and the password", ((await call("get_bookmarks")) as Bm[]).length === 0 && JSON.stringify(await call("get_hidden_lock_status")) === '{"enabled":false,"unlocked":true}');
     await rejects("a folder needs a name", call("create_bookmark_folder", { name: "  ", hidden: false }));
 
+    // History commands (visits are recorded once navigation is ported; here the list starts empty).
+    rec("history starts empty", ((await call("get_history")) as unknown[]).length === 0);
+    await rejects("history limit must be a whole number", call("get_history", { limit: "all" }));
+    rec("removing an unknown visit answers false", (await call("remove_history_visit", { url: "https://x.test/", visitedAt: 1 })) === false);
+    await call("clear_history");
+
     await call("close_tab", { id: priv.id });
     await call("close_tab", { id: settings.id });
     rec("close_tab removes the tabs it was asked to", engine.tabs.list(win.id).length === base + 1, `tabs=${engine.tabs.list(win.id).length}`);

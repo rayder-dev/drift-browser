@@ -80,6 +80,17 @@ function flushOne(file: string): void {
   }
 }
 
+/**
+ * Drops a queued write for `file`. Call it before writing the file directly: the queued value
+ * is older, and letting it land afterwards would bring back what the direct write removed.
+ */
+export function cancelDeferred(file: string): void {
+  const p = pending.get(file);
+  if (!p) return;
+  clearTimeout(p.timer);
+  pending.delete(file);
+}
+
 export function flushAll(): void {
   for (const file of [...pending.keys()]) flushOne(file);
 }

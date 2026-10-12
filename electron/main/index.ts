@@ -8,7 +8,9 @@ import { FoldersStore } from "./bookmarks/folders";
 import { HiddenLock } from "./bookmarks/lock";
 import { BookmarksStore } from "./bookmarks/storage";
 import { registerBookmarkCommands } from "./commands/bookmarks";
+import { registerHistoryCommands, startHistoryRetention } from "./commands/history";
 import { registerProfileCommands } from "./commands/profiles";
+import { HistoryStore } from "./history/storage";
 import { registerSettingsCommands } from "./commands/settings";
 import { ProfilesStore } from "./profiles/profiles";
 import { BrowserEngine } from "./engine/BrowserEngine";
@@ -45,6 +47,9 @@ if (!app.requestSingleInstanceLock()) {
     registerTabCommands(engine);
     registerSettingsCommands(engine, settings);
     registerProfileCommands(engine, profiles);
+    const history = new HistoryStore(profileDir);
+    registerHistoryCommands(engine, history);
+    startHistoryRetention(engine, history, () => settings.get().historyRetentionDays);
     registerBookmarkCommands(engine, {
       bookmarks: new BookmarksStore(profileDir),
       folders: new FoldersStore(profileDir),
