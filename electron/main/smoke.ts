@@ -772,6 +772,29 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       await call("set_app_lock_password", { current: "open sesame", next: "" });
       rec("clearing it turns the lock off", ((await call("get_app_lock_status")) as { enabled: boolean }).enabled === false);
 
+      // The encrypted backup: write one, look inside it, refuse a stranger, restore it.
+      const backupFile = path.join(art2, "mine.driftbackup");
+      const sum = (await call("profile_backup_summary")) as { files: number; bytes: number };
+      rec("the backup summary counts files", sum.files > 0 && sum.bytes > 0, JSON.stringify(sum));
+      testPicks.save = null;
+      rec("dismissing the save dialog writes nothing", (await call("export_profile_backup", { password: "long enough pw" })) === null && !fs.existsSync(backupFile));
+      testPicks.save = backupFile;
+      await rejects("a short password is refused", call("export_profile_backup", { password: "short" }));
+      rec("a backup is written where asked", (await call("export_profile_backup", { password: "long enough pw" })) === backupFile && fs.statSync(backupFile).size > 100);
+      rec("the file starts with the backup's magic", fs.readFileSync(backupFile).subarray(0, 8).toString() === "DRIFTBAK");
+      await rejects("restoring before inspecting is refused", call("restore_profile_backup", { path: backupFile, password: "long enough pw" }));
+      testPicks.file = backupFile;
+      await rejects("a wrong password does not open it", call("inspect_profile_backup", { password: "not the password" }));
+      const preview = (await call("inspect_profile_backup", { password: "long enough pw" })) as { path: string; manifest: { profileName: string; fileCount: number } } | null;
+      rec("inspecting shows whose backup it is", preview?.path === backupFile && preview.manifest.fileCount > 0, JSON.stringify(preview));
+      await rejects("restoring another file than the one inspected is refused", call("restore_profile_backup", { path: path.join(art2, "other.driftbackup"), password: "long enough pw" }));
+      await call("inspect_profile_backup", { password: "long enough pw" });
+      const restoredInfo = (await call("restore_profile_backup", { path: backupFile, password: "long enough pw" })) as { files: number; rollback: string };
+      rec("a restore reports what it wrote and where the old data went", restoredInfo.files > 0 && restoredInfo.rollback.startsWith("replaced-"));
+      await rejects("the permission to restore is used up by one restore", call("restore_profile_backup", { path: backupFile, password: "long enough pw" }));
+      testPicks.save = undefined;
+      testPicks.file = undefined;
+
       // Screenshots of a tall page: one picture, and the page in screen-high tiles.
       const tall = (await call("create_tab", { url: srv.url("tall.html") })) as TabInfo;
       await sleep(2500);

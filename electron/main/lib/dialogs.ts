@@ -9,7 +9,7 @@ interface Filter {
 const parent = () => BaseWindow.getFocusedWindow() ?? undefined;
 
 /** What the live checks answer instead of showing a dialog (a person cannot click one during a test run). */
-export const testPicks: { file?: string | null; folder?: string | null } = {};
+export const testPicks: { file?: string | null; folder?: string | null; save?: string | null } = {};
 
 /** A file to open; null when the person cancels. */
 export async function pickFile(filters: Filter[]): Promise<string | null> {
@@ -31,6 +31,7 @@ export async function pickFolder(): Promise<string | null> {
 
 /** Where to save a file, starting from `defaultName`; null when the person cancels. */
 export async function pickSavePath(defaultName: string, filters: Filter[]): Promise<string | null> {
+  if (testPicks.save !== undefined) return testPicks.save;
   const options = { defaultPath: defaultName, filters };
   const p = parent();
   const r = p ? await dialog.showSaveDialog(p, options) : await dialog.showSaveDialog(options);

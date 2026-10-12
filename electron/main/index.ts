@@ -12,6 +12,7 @@ import { INJECTED } from "./injected";
 import { installAdblock } from "./adblock";
 import { registerAppearanceCommands } from "./commands/appearance";
 import { ThemesStore } from "./themes/themes";
+import { registerBackupCommands } from "./commands/backup";
 import { registerMediaCommands } from "./commands/media";
 import { registerSystemCommands } from "./commands/system";
 import { registerPageIndexCommands } from "./commands/pageIndex";
@@ -121,6 +122,8 @@ if (!app.requestSingleInstanceLock()) {
     registerTabFeatureCommands(engine, settings, tabFlags);
     registerSuspensionCommands(engine, () => settings.get(), tabFlags);
     registerMediaCommands(engine);
+    // The live checks restore a backup too; they must not restart the browser they run in.
+    registerBackupCommands(engine, profiles, profileDir, process.env.DRIFT_SMOKE === "1" ? () => undefined : undefined);
     registerSystemCommands(engine, new HiddenLock(profileDir, "app_lock.json"));
     registerReadingCommands(engine, new SavedArticlesStore(profileDir), readingPanelWindows);
     const permissionStore = new PermissionsStore(profileDir);
