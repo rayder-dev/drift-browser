@@ -37,6 +37,10 @@ function startFixtureServer(size: number): Promise<Fixture> {
       res.writeHead(401, { "WWW-Authenticate": 'Basic realm="fixture"', "Content-Type": "text/html" });
       return void res.end("<html><body>denied</body></html>");
     }
+    if (name === "tall.html") {
+      res.writeHead(200, { "Content-Type": "text/html" });
+      return void res.end('<html><head><title>tall page</title></head><body style="margin:0"><div style="height:3000px;background:linear-gradient(red,blue)"></div></body></html>');
+    }
     if (name === "perm.html") {
       res.writeHead(200, { "Content-Type": "text/html" });
       return void res.end("<html><body>permissions</body></html>");
@@ -515,6 +519,23 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       await rejects("an unknown permission kind is refused", call("get_permission", { origin, kind: "telepathy" }));
       await rejects("an unknown value is refused", call("set_permission", { origin, kind: "camera", value: "maybe" }));
 
+      // Screenshots of a tall page: one picture, and the page in screen-high tiles.
+      const tall = (await call("create_tab", { url: srv.url("tall.html") })) as TabInfo;
+      await sleep(2500);
+      const shot = (await call("capture_screenshot", { id: tall.id })) as string;
+      rec("capture_screenshot returns a PNG picture of the tab", shot.startsWith("data:image/png;base64,") && shot.length > 1000);
+      rec("take_pending_screenshot hands over that picture once", (await call("take_pending_screenshot")) === shot && (await call("take_pending_screenshot")) === null);
+      await call("stash_screenshot", { dataUrl: "data:image/png;base64,AAAA" });
+      rec("a stashed screenshot is what the editor page receives", (await call("take_pending_screenshot")) === "data:image/png;base64,AAAA");
+      const full = (await call("capture_full_page_screenshot", { id: tall.id })) as { tiles: { dataUrl: string; y: number }[]; pageHeight: number; viewportHeight: number };
+      rec("a full-page capture covers a page taller than the window in tiles", full.pageHeight === 3000 && full.tiles.length >= 2 && full.tiles.length === Math.ceil(3000 / full.viewportHeight), `${full.tiles.length} tiles, viewport ${full.viewportHeight}`);
+      rec("the tiles start at the top and the last one ends at the page's end", full.tiles[0].y === 0 && Math.abs(full.tiles.at(-1)!.y + full.viewportHeight - 3000) < 1, JSON.stringify(full.tiles.map((t) => t.y)));
+      rec("the page is scrolled back where it was", Number(await engine.tabs.webContentsOf(tall.id)!.executeJavaScript("window.scrollY")) === 0);
+      await rejects("a screenshot of a tab that is not there is refused", call("capture_screenshot", { id: "nope" }));
+      await rejects("saving something that is not a data URL is refused", call("save_screenshot", { dataUrl: "not a data url" }));
+      const pdf = await engine.tabs.webContentsOf(tall.id)!.printToPDF({});
+      rec("the engine can print a page to PDF", pdf.subarray(0, 4).toString() === "%PDF");
+      await call("close_tab", { id: tall.id });
       await call("close_tab", { id: ptab.id });
       await call("close_tab", { id: ptabPrivate.id });
       // The real UI keeps a queue of prompts and shows the next when one closes. These were answered

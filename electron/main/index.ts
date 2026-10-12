@@ -11,6 +11,7 @@ import { registerBookmarkCommands } from "./commands/bookmarks";
 import { INJECTED } from "./injected";
 import { discardPartialFiles } from "./downloads/safety";
 import { registerImportExportCommands } from "./commands/importExport";
+import { registerPageOutputCommands } from "./commands/pageOutput";
 import { registerBookmarkletCommands } from "./commands/bookmarklets";
 import { registerSiteDataCommands } from "./commands/siteData";
 import { PageDialogs } from "./dialogs/pageDialogs";
@@ -110,6 +111,7 @@ if (!app.requestSingleInstanceLock()) {
     engine.tabs.on("closed", (id) => permissions.releaseForTab(id));
     app.on("before-quit", () => permissions.releaseAll());
     registerPermissionCommands(engine, permissionStore, permissions);
+    registerPageOutputCommands(engine);
     registerImportExportCommands(engine, bookmarks, bookmarkLock, history);
     registerBookmarkletCommands(engine, bookmarks, bookmarkLock);
     registerSiteDataCommands(engine, history, downloadsStore, { clearIndex: () => undefined }, discardPartialFiles);
