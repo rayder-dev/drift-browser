@@ -45,6 +45,11 @@ export class HistoryStore {
     this.save();
   }
 
+  /** Every visit, oldest first (a copy). */
+  all(): HistoryEntry[] {
+    return this.entries.map((e) => ({ ...e }));
+  }
+
   replaceAll(merged: HistoryEntry[]): void {
     this.entries = merged.map((e) => ({ ...e })).sort((a, b) => a.visitedAt - b.visitedAt);
     this.save();

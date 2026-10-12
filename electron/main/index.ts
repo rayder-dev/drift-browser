@@ -13,6 +13,8 @@ import { installAdblock } from "./adblock";
 import { registerAppearanceCommands } from "./commands/appearance";
 import { ThemesStore } from "./themes/themes";
 import { registerBackupCommands } from "./commands/backup";
+import { registerSyncCommands } from "./commands/sync";
+import { SyncState, startSyncInterval, type SyncDeps } from "./sync";
 import { registerMediaCommands } from "./commands/media";
 import { registerSystemCommands } from "./commands/system";
 import { registerPageIndexCommands } from "./commands/pageIndex";
@@ -106,7 +108,26 @@ if (!app.requestSingleInstanceLock()) {
     startHistoryRetention(engine, history, () => settings.get().historyRetentionDays, (remaining) => pageIndex.retainUrls(remaining));
     const bookmarks = new BookmarksStore(profileDir);
     const bookmarkLock = new HiddenLock(profileDir);
-    registerBookmarkCommands(engine, { bookmarks, folders: new FoldersStore(profileDir), lock: bookmarkLock });
+    const bookmarkFolders = new FoldersStore(profileDir);
+    registerBookmarkCommands(engine, { bookmarks, folders: bookmarkFolders, lock: bookmarkLock });
+    // Sync between devices: a merge of bookmarks and history through a shared folder.
+    const syncState = new SyncState(profileDir);
+    const syncDeps: SyncDeps = {
+      bookmarks,
+      folders: bookmarkFolders,
+      history,
+      settings: () => settings.get(),
+      hiddenLockIsSet: () => bookmarkLock.isSet(),
+      changed: {
+        // The pages hear only what the lock lets them see.
+        bookmarks: () => engine.broadcast("bookmarks-changed", bookmarkLock.isOpen() ? bookmarks.list() : bookmarks.list().filter((b) => !b.hidden)),
+        folders: () => engine.broadcast("bookmark-folders-changed", bookmarkLock.isOpen() ? bookmarkFolders.list() : bookmarkFolders.list().filter((f) => !f.hidden)),
+        history: () => engine.broadcast("history-changed", null),
+        finished: (report) => engine.broadcast("sync-finished", report),
+      },
+    };
+    registerSyncCommands(engine, syncState, syncDeps, settings);
+    startSyncInterval(syncState, syncDeps);
     registerSuggestionCommands(engine, settings, history, bookmarks, bookmarkLock);
     // This browser's identity on the wire, and the privacy rules applied to every request.
     engine.sessions.onSessionCreated((ses) => ses.setUserAgent(drivenUserAgent(ses.getUserAgent())));
