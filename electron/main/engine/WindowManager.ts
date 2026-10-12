@@ -32,7 +32,16 @@ export class DriftWindow {
   constructor(readonly label: string, chrome: WebContentsView, opts: { title: string; width: number; height: number }) {
     this.chrome = chrome;
     // Hidden until the UI says it has drawn itself (`chrome_ready`), so there is no blank flash.
-    this.base = new BaseWindow({ title: opts.title, width: opts.width, height: opts.height, show: false });
+    // No system frame: the UI draws its own title bar and window buttons. The background shows
+    // for the instant before the page paints, so it is the UI's own dark colour, not white.
+    this.base = new BaseWindow({
+      title: opts.title,
+      width: opts.width,
+      height: opts.height,
+      show: false,
+      frame: false,
+      backgroundColor: "#16171b",
+    });
     this.base.contentView.addChildView(chrome);
     this.base.on("resize", () => {
       this.layout();

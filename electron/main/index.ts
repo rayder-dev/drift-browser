@@ -1,4 +1,4 @@
-import { app } from "electron";
+import { Menu, app } from "electron";
 import os from "node:os";
 import path from "node:path";
 import { declareAppScheme } from "./app-protocol";
@@ -49,6 +49,8 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   void app.whenReady().then(async () => {
+    // The UI has its own menus and shortcuts; Electron's default File/Edit/View/Window bar is not wanted.
+    Menu.setApplicationMenu(null);
     const engine = new BrowserEngine({
       distDir: path.join(__dirname, "ui"),
       uiPreload: path.join(__dirname, "preload.cjs"),
