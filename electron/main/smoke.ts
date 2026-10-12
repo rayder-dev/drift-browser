@@ -80,6 +80,18 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("old 'never' close-button value reads as hover; unknown engine falls back", s3.tabCloseButton === "hover" && s3.searchEngine === "google");
     rec("get_ui_language answers en or ru", ["en", "ru"].includes((await call("get_ui_language")) as string));
 
+    // Profiles (switching restarts the app, so only the safe paths are exercised here).
+    const profs = (await call("list_profiles")) as { id: string; name: string }[];
+    rec("one default profile to start with", profs.length === 1 && profs[0].id === "default" && (await call("get_active_profile")) === "default");
+    const made = (await call("create_profile", { name: "Work" })) as { id: string };
+    await call("rename_profile", { id: made.id, name: "Office" });
+    const profs2 = (await call("list_profiles")) as { id: string; name: string }[];
+    rec("create + rename profile", profs2.length === 2 && profs2.some((p) => p.name === "Office"));
+    await call("remove_profile", { id: made.id });
+    rec("remove an inactive profile", ((await call("list_profiles")) as unknown[]).length === 1);
+    await rejects("switch to an unknown profile refused", call("switch_profile", { id: "nope" }));
+    rec("no avatar yet", (await call("get_profile_avatar", { id: "default" })) === null);
+
     await call("close_tab", { id: priv.id });
     await call("close_tab", { id: settings.id });
     rec("close_tab removes the tabs it was asked to", engine.tabs.list(win.id).length === base + 1, `tabs=${engine.tabs.list(win.id).length}`);

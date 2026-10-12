@@ -3,7 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { declareAppScheme } from "./app-protocol";
 import { registerTabCommands } from "./commands/tabs";
+import fs from "node:fs";
+import { registerProfileCommands } from "./commands/profiles";
 import { registerSettingsCommands } from "./commands/settings";
+import { ProfilesStore } from "./profiles/profiles";
 import { BrowserEngine } from "./engine/BrowserEngine";
 import { SettingsStore } from "./settings/settings";
 import { flushAll } from "./storage/atomicFile";
@@ -14,6 +17,15 @@ import { flushAll } from "./storage/atomicFile";
 if (process.env.DRIFT_SMOKE === "1") {
   app.setPath("userData", path.join(os.tmpdir(), `drift-smoke-${process.pid}`));
 }
+
+// Each profile has its own data folder, and Chromium's storage (cookies, local storage) goes
+// with it. The folder has to be chosen before the app is ready, so the profile list is read now.
+const profiles = new ProfilesStore(app.getPath("userData"));
+profiles.sweepRemoved();
+const profileDir = profiles.dirOf(profiles.activeId());
+fs.mkdirSync(profileDir, { recursive: true });
+app.setPath("userData", profileDir);
+app.setPath("sessionData", profileDir);
 
 declareAppScheme();
 
@@ -28,6 +40,7 @@ if (!app.requestSingleInstanceLock()) {
     const settings = new SettingsStore();
     registerTabCommands(engine);
     registerSettingsCommands(engine, settings);
+    registerProfileCommands(engine, profiles);
     const win = await engine.createWindow();
     if (process.env.DRIFT_SMOKE === "1") {
       const { runSmoke } = await import("./smoke");

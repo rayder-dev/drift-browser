@@ -6,6 +6,7 @@
   "main": "dist-electron/main.cjs",
   "scripts": {
     "electron:check": "tsc -p tsconfig.electron.json",
+    "electron:test": "vitest run --config vitest.electron.config.ts",
     "electron:build": "node scripts/build-electron.mjs && vite build --mode electron",
     "electron:start": "node scripts/run-electron.mjs",
     "electron:smoke": "npm run electron:build && node scripts/run-electron.mjs",
