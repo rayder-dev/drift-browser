@@ -31,10 +31,12 @@ export class BrowserEngine {
     this.tabs = new TabManager(this.windows, this.sessions, cfg.uiPreload, (wc) => this.registerUi(wc));
     this.commands.install((wc) => this.uiContents.has(wc.id));
     const to = (windowId: string, event: string, payload: unknown) => this.windows.get(windowId)?.send(event, payload);
-    this.tabs.on("created", (tab, w) => to(w, "tab-created", tab));
-    this.tabs.on("updated", (tab, w) => to(w, "tab-updated", tab));
-    this.tabs.on("closed", (id, w) => to(w, "tab-closed", { id }));
-    this.tabs.on("activated", (id, w) => to(w, "tab-activated", { id }));
+    // Event names and payloads are the ones the React UI already listens for.
+    this.tabs.on("created", (tab, w, background) => to(w, "tab-created", { ...tab, background }));
+    this.tabs.on("updated", (tab, w) => to(w, "tab-updated", { id: tab.id, url: tab.url, title: tab.title }));
+    this.tabs.on("loading", (id, w, loading) => to(w, "tab-loading", { id, loading }));
+    this.tabs.on("favicon", (id, w, url) => to(w, "tab-favicon", { id, url }));
+    this.tabs.on("navState", (id, w, s) => to(w, "tab-nav-state", { id, ...s }));
   }
 
   /** Marks a webContents as one of the browser's own UI pages (allowed to call commands). */

@@ -1,5 +1,6 @@
 import type { BrowserEngine } from "../engine/BrowserEngine";
 import type { HistoryStore } from "../history/storage";
+import { isWebContent } from "../lib/urlPolicy";
 import { noArgs, optStr, record, str } from "../ipc/validate";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -49,6 +50,19 @@ export function registerHistoryCommands(engine: BrowserEngine, history: HistoryS
       if (removed) engine.broadcast("history-changed", null);
       return removed;
     },
+  });
+}
+
+/**
+ * Puts the pages tabs go to into history. Private tabs and the browser's own pages are left out,
+ * and the real title replaces the stand-in host name once the page has one.
+ */
+export function recordVisits(engine: BrowserEngine, history: HistoryStore): void {
+  engine.tabs.on("navigated", (tab) => {
+    if (!tab.incognito && isWebContent(tab.url)) history.record(tab.url, tab.title);
+  });
+  engine.tabs.on("titled", (tab) => {
+    if (!tab.incognito && isWebContent(tab.url)) history.updateLastTitle(tab.url, tab.title);
   });
 }
 

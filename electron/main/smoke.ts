@@ -26,6 +26,8 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
 
   try {
     rec("chrome page has the bridge", (await chrome.executeJavaScript("typeof window.__drift")) === "object");
+    // Collect every event the chrome page receives, to check what the engine tells the UI.
+    await chrome.executeJavaScript("window.__ev = []; window.__drift.onEvent((e) => window.__ev.push(e)); 0");
 
     // The real UI may open its own first tab on startup; count relative to what is there.
     await sleep(2000);
@@ -111,8 +113,19 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("reset removes the hidden items and the password", ((await call("get_bookmarks")) as Bm[]).length === 0 && JSON.stringify(await call("get_hidden_lock_status")) === '{"enabled":false,"unlocked":true}');
     await rejects("a folder needs a name", call("create_bookmark_folder", { name: "  ", hidden: false }));
 
-    // History commands (visits are recorded once navigation is ported; here the list starts empty).
-    rec("history starts empty", ((await call("get_history")) as unknown[]).length === 0);
+    // Navigation events and history. Tabs visited example.com (regular and private) and example.org.
+    type Ev = { event: string; payload: Record<string, unknown> };
+    const events = (await chrome.executeJavaScript("window.__ev")) as Ev[];
+    const named = (name: string) => events.filter((e) => e.event === name);
+    rec("tab-created carries id, url and the background flag", named("tab-created").some((e) => e.payload.url === "https://example.com" && e.payload.background === false && typeof e.payload.id === "string"));
+    rec("tab-loading goes true then false", named("tab-loading").some((e) => e.payload.loading === true) && named("tab-loading").some((e) => e.payload.loading === false));
+    rec("tab-updated gets the real title", named("tab-updated").some((e) => e.payload.title === "Example Domain"));
+    rec("tab-nav-state reports back and forward", named("tab-nav-state").some((e) => typeof e.payload.back === "boolean" && typeof e.payload.forward === "boolean"));
+    const visits = (await call("get_history")) as { url: string; title: string }[];
+    rec("a regular visit is in history with its real title", visits.some((v) => v.url === "https://example.com/" && v.title === "Example Domain"), JSON.stringify(visits.map((v) => v.url)));
+    rec("a private tab's visit is not recorded", visits.filter((v) => v.url === "https://example.com/").length === 1);
+    rec("the other visit (after the view swap) is recorded", visits.some((v) => v.url === "https://example.org/"));
+    rec("browser pages stay out of history", visits.every((v) => v.url.startsWith("http")));
     await rejects("history limit must be a whole number", call("get_history", { limit: "all" }));
     rec("removing an unknown visit answers false", (await call("remove_history_visit", { url: "https://x.test/", visitedAt: 1 })) === false);
     await call("clear_history");

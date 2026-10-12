@@ -7,6 +7,15 @@ import { isAllowedTabUrl, lockTabNavigation, lockUiNavigation } from "../securit
 import type { SessionKey, SessionManager } from "./SessionManager";
 import type { DriftWindow, WindowManager } from "./WindowManager";
 
+/** The host of an address, or the address itself when it has none; the stand-in for a missing title. */
+export function hostnameOrUrl(url: string): string {
+  try {
+    return new URL(url).hostname || url;
+  } catch {
+    return url;
+  }
+}
+
 interface TabRecord {
   info: TabInfo;
   windowId: string;
@@ -16,10 +25,21 @@ interface TabRecord {
 }
 
 export type TabManagerEvents = {
-  created: [TabInfo, string];
+  /** A tab now exists; `background` is true when it was opened without taking focus. */
+  created: [TabInfo, string, boolean];
   closed: [string, string];
+  /** Address or title changed (same-document moves and title changes included). */
   updated: [TabInfo, string];
   activated: [string, string];
+  /** A page started or stopped loading. */
+  loading: [string, string, boolean];
+  /** The main frame went to a new address (`inPage` for a `#fragment` or pushState move). */
+  navigated: [TabInfo, string, { inPage: boolean }];
+  /** The page title changed to a real one. */
+  titled: [TabInfo, string];
+  favicon: [string, string, string];
+  /** Back/forward availability changed. */
+  navState: [string, string, { back: boolean; forward: boolean }];
 };
 
 export interface CreateTabOptions {
@@ -70,7 +90,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     const address = opts.url?.trim() || NEW_TAB_URL;
     const rec = this.build(win, address, !!opts.incognito);
     this.tabs.set(rec.info.id, rec);
-    this.emit("created", rec.info, win.id);
+    this.emit("created", rec.info, win.id, !!opts.background);
     if (!opts.background) this.activate(rec.info.id);
     return rec.info;
   }
@@ -143,7 +163,8 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     if (from && wasActive && fallback) this.activate(fallback);
   }
 
-  private build(win: DriftWindow, address: string, incognito: boolean): TabRecord {
+  /** Builds the view for `address`. With `target`, that existing record takes the new view over. */
+  private build(win: DriftWindow, address: string, incognito: boolean, target?: TabRecord): TabRecord {
     const internalUrl = resolveInternalPage(address);
     const internal = internalUrl !== null;
     if (!internal && !isAllowedTabUrl(address)) throw new Error("this address cannot be opened in a tab");
@@ -163,8 +184,16 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       },
     });
     const wc = view.webContents;
-    const info: TabInfo = { id: randomUUID(), url: address, title: "", incognito };
-    const rec: TabRecord = { info, windowId: win.id, view, internal };
+    let rec: TabRecord;
+    if (target) {
+      rec = target;
+      rec.view = view;
+      rec.internal = internal;
+      rec.info.url = address;
+      rec.info.title = "";
+    } else {
+      rec = { info: { id: randomUUID(), url: address, title: "", incognito }, windowId: win.id, view, internal };
+    }
     if (internal) {
       this.registerUi(wc);
       lockUiNavigation(wc);
@@ -180,13 +209,9 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     const win = this.windows.get(rec.windowId);
     if (!win) return;
     const wasActive = this.active.get(win.id) === rec.info.id;
-    const fresh = this.build(win, url, rec.info.incognito);
-    win.release(rec.view);
     const old = rec.view;
-    rec.view = fresh.view;
-    rec.internal = fresh.internal;
-    rec.info.url = url;
-    rec.info.title = "";
+    win.release(old);
+    this.build(win, url, rec.info.incognito, rec);
     old.webContents.close();
     if (wasActive) this.activate(rec.info.id);
   }
@@ -194,17 +219,38 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
   private watch(rec: TabRecord): void {
     const wc = rec.view.webContents;
     const push = () => this.emit("updated", rec.info, rec.windowId);
+    const navState = () => {
+      if (wc.isDestroyed()) return;
+      const h = wc.navigationHistory;
+      this.emit("navState", rec.info.id, rec.windowId, { back: h.canGoBack(), forward: h.canGoForward() });
+    };
+    // A browser page shows its sentinel address; a web page shows what it loaded.
+    const addressOf = (url: string) => internalAddressOf(url) ?? url;
+    const moved = (url: string, inPage: boolean) => {
+      rec.info.url = addressOf(url);
+      // Until the page names itself, the host stands in for a title.
+      if (!inPage) rec.info.title = hostnameOrUrl(rec.info.url);
+      push();
+      this.emit("navigated", rec.info, rec.windowId, { inPage });
+      navState();
+    };
+    wc.on("did-start-loading", () => this.emit("loading", rec.info.id, rec.windowId, true));
+    wc.on("did-stop-loading", () => {
+      this.emit("loading", rec.info.id, rec.windowId, false);
+      navState();
+    });
     wc.on("page-title-updated", (_e, title) => {
+      if (title.trim() === "") return;
       rec.info.title = title;
       push();
+      this.emit("titled", rec.info, rec.windowId);
     });
-    wc.on("did-navigate", (_e, url) => {
-      rec.info.url = internalAddressOf(url) ?? url;
-      push();
+    wc.on("did-navigate", (_e, url) => moved(url, false));
+    wc.on("did-navigate-in-page", (_e, url, isMainFrame) => {
+      if (isMainFrame) moved(url, true);
     });
-    wc.on("did-navigate-in-page", (_e, url) => {
-      rec.info.url = internalAddressOf(url) ?? url;
-      push();
+    wc.on("page-favicon-updated", (_e, favicons) => {
+      if (favicons[0]) this.emit("favicon", rec.info.id, rec.windowId, favicons[0]);
     });
   }
 }
