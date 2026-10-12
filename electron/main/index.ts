@@ -8,6 +8,8 @@ import { FoldersStore } from "./bookmarks/folders";
 import { HiddenLock } from "./bookmarks/lock";
 import { BookmarksStore } from "./bookmarks/storage";
 import { registerBookmarkCommands } from "./commands/bookmarks";
+import { registerOverlayCommands } from "./commands/overlay";
+import { registerSuggestionCommands } from "./commands/suggestions";
 import { registerNewTabCommands } from "./commands/newtab";
 import { registerNotPortedCommands } from "./commands/notPorted";
 import { registerSessionCommands } from "./commands/session";
@@ -71,12 +73,12 @@ if (!app.requestSingleInstanceLock()) {
     registerHistoryCommands(engine, history);
     recordVisits(engine, history);
     startHistoryRetention(engine, history, () => settings.get().historyRetentionDays);
-    registerBookmarkCommands(engine, {
-      bookmarks: new BookmarksStore(profileDir),
-      folders: new FoldersStore(profileDir),
-      lock: new HiddenLock(profileDir),
-    });
+    const bookmarks = new BookmarksStore(profileDir);
+    const bookmarkLock = new HiddenLock(profileDir);
+    registerBookmarkCommands(engine, { bookmarks, folders: new FoldersStore(profileDir), lock: bookmarkLock });
+    registerSuggestionCommands(engine, settings, history, bookmarks, bookmarkLock);
     registerWindowCommands(engine);
+    registerOverlayCommands(engine);
     registerSessionCommands(engine, new SessionStore(profileDir));
     registerNewTabCommands(engine, new NewTabShortcutsStore(profileDir), history);
     // Last: it only fills in names nothing above has handled yet.

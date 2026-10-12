@@ -77,6 +77,11 @@ export class DriftWindow {
     this.base.close();
   }
 
+  /** The floating layer for menus and suggestions (overlay.html); hidden until something opens in it. */
+  overlay: WebContentsView | null = null;
+  /** What is open in the overlay ("tab-menu", "suggestions", "find"…), or null when it is hidden. */
+  overlayKind: string | null = null;
+
   /** Puts `view` on screen in place of the current one (null hides the current one). */
   show(view: WebContentsView | null): void {
     if (this.shown === view) return;
@@ -84,6 +89,20 @@ export class DriftWindow {
     this.shown = view;
     if (view) this.base.contentView.addChildView(view);
     this.layout();
+    this.raiseOverlay();
+  }
+
+  /** Keeps an open overlay above whatever page was just put on screen. */
+  raiseOverlay(): void {
+    if (!this.overlay || this.overlayKind === null) return;
+    this.base.contentView.removeChildView(this.overlay);
+    this.base.contentView.addChildView(this.overlay);
+  }
+
+  /** Sends an event to the window's chrome and to its overlay. */
+  sendToBoth(event: string, payload: unknown): void {
+    this.send(event, payload);
+    if (this.overlay && !this.overlay.webContents.isDestroyed()) this.overlay.webContents.send(EVENT_CHANNEL, { event, payload });
   }
 
   /** Drops `view` from the window if it is the one on screen. */
@@ -140,6 +159,11 @@ export class WindowManager {
 
   all(): DriftWindow[] {
     return [...this.windows.values()];
+  }
+
+  /** The window whose overlay is `wc`. */
+  ofOverlay(wc: WebContents): DriftWindow | undefined {
+    return this.all().find((w) => w.overlay?.webContents === wc);
   }
 
   /** The window whose chrome view is `wc`. */

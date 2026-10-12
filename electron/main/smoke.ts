@@ -309,6 +309,56 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("removing an unknown visit answers false", (await call("remove_history_visit", { url: "https://x.test/", visitedAt: 1 })) === false);
     await call("clear_history");
 
+    // The overlay: opens over the page, resizes, closes, and a click on the page closes it.
+    const evBefore = ((await chrome.executeJavaScript("window.__ev")) as Ev[]).length;
+    await call("show_overlay", { kind: "tab-menu", left: 10, top: 50, width: 200, height: 300, payload: { id: "x" } });
+    const ov = win.overlay!;
+    rec("show_overlay puts the overlay where asked and visible", ov.getVisible() && JSON.stringify(ov.getBounds()) === '{"x":10,"y":50,"width":200,"height":300}', JSON.stringify(ov.getBounds()));
+    await sleep(200);
+    const opened = ((await chrome.executeJavaScript("window.__ev")) as Ev[]).slice(evBefore).find((e) => e.event === "overlay-opened");
+    rec("overlay-opened tells the UI the kind and payload", (opened?.payload as { kind?: string })?.kind === "tab-menu");
+    await call("resize_overlay", { width: 0, height: 400 });
+    rec("resize_overlay with width 0 keeps the width", ov.getBounds().width === 200 && ov.getBounds().height === 400);
+    await call("show_overlay", { kind: "tab-menu", left: 400, top: 50, width: 200, height: 300 });
+    await call("resize_overlay", { width: 260, height: 300, growLeft: true });
+    rec("growLeft keeps the right edge in place", ov.getBounds().x + ov.getBounds().width === 600 && ov.getBounds().width === 260, JSON.stringify(ov.getBounds()));
+    // Close to the left edge it stops at the 8 px margin rather than leaving the window.
+    await call("show_overlay", { kind: "tab-menu", left: 10, top: 50, width: 200, height: 300 });
+    await call("resize_overlay", { width: 400, height: 300, growLeft: true });
+    rec("growLeft never goes past the left margin", ov.getBounds().x === 8, JSON.stringify(ov.getBounds()));
+    const winH = win.base.getContentBounds().height;
+    await call("resize_overlay", { width: 400, height: 300, top: winH - 100 });
+    rec("a panel that would run past the bottom moves up instead of being cut off", ov.getBounds().y + ov.getBounds().height <= winH - 8 && ov.getBounds().y >= 8, JSON.stringify(ov.getBounds()));
+    engine.tabs.emit("pageFocused", win.id);
+    rec("a click on the page closes a menu", !ov.getVisible() && win.overlayKind === null);
+    await call("show_overlay", { kind: "find", left: 10, top: 50, width: 300, height: 50 });
+    engine.tabs.emit("pageFocused", win.id);
+    rec("a find bar stays open when the page is clicked", ov.getVisible() && win.overlayKind === "find");
+    await call("hide_overlay");
+    rec("hide_overlay hides it", !ov.getVisible());
+    await sleep(200);
+    rec("overlay-closed reaches the UI", ((await chrome.executeJavaScript("window.__ev")) as Ev[]).slice(evBefore).some((e) => e.event === "overlay-closed"));
+    await rejects("overlay size must be numbers", call("show_overlay", { kind: "x", left: "a", top: 0, width: 1, height: 1 }));
+
+    // Address-bar suggestions from history and bookmarks (web suggestions off so the test needs no network).
+    await call("update_settings", { patch: { searchSuggestionsEnabled: false } });
+    // Earlier checks cleared history; one fresh visit gives the suggestions something to match.
+    const visit = (await call("create_tab", { url: "https://example.com" })) as TabInfo;
+    await sleep(2500);
+    await call("close_tab", { id: visit.id });
+    await call("add_bookmark", { url: "https://suggest.test/page", title: "Suggest test page" });
+    type Sg = { history: { url: string }[]; bookmarks: { url: string }[]; search: string[] };
+    const sg = (await call("get_suggestions", { query: "example", tabId: null })) as Sg;
+    rec("suggestions offer matching history", sg.history.some((h) => h.url.includes("example")), JSON.stringify(sg.history.map((h) => h.url)));
+    const sb = (await call("get_suggestions", { query: "suggest", tabId: null })) as Sg;
+    rec("suggestions offer matching bookmarks", sb.bookmarks.some((b) => b.url === "https://suggest.test/page"));
+    rec("no web suggestions when they are switched off", sg.search.length === 0);
+    const sp = (await call("get_suggestions", { query: "suggest", tabId: priv.id })) as Sg;
+    rec("a private tab sees no history or bookmarks in suggestions", sp.history.length === 0 && sp.bookmarks.length === 0);
+    const sd = new Set(((await call("get_suggestions", { query: "example", tabId: null })) as Sg).history.map((h) => h.url));
+    rec("a page shows once in suggestions however often it was visited", sd.size === ((await call("get_suggestions", { query: "example", tabId: null })) as Sg).history.length);
+    await call("remove_bookmark", { url: "https://suggest.test/page" });
+
     await call("close_tab", { id: priv.id });
     await call("close_tab", { id: settings.id });
     rec("close_tab removes the tabs it was asked to", engine.tabs.list(win.id).length === base + 1, `tabs=${engine.tabs.list(win.id).length}`);

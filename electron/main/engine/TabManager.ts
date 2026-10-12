@@ -38,6 +38,8 @@ export type TabManagerEvents = {
   /** The page title changed to a real one. */
   titled: [TabInfo, string];
   favicon: [string, string, string];
+  /** The keyboard focus moved into a tab's page (a click on it, or the tab being brought forward). */
+  pageFocused: [string];
   /** Back/forward availability changed. */
   navState: [string, string, { back: boolean; forward: boolean }];
 };
@@ -142,6 +144,11 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     void rec.view.webContents.loadURL(internalTarget ?? url);
   }
 
+  /** Hides or shows a tab's page without closing it (for the moments the UI needs the space under it). */
+  setVisible(id: string, visible: boolean): void {
+    this.tabs.get(id)?.view.setVisible(visible);
+  }
+
   goBack(id: string): void {
     this.tabs.get(id)?.view.webContents.navigationHistory.goBack();
   }
@@ -240,6 +247,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       this.emit("navigated", rec.info, rec.windowId, { inPage });
       navState();
     };
+    wc.on("focus", () => this.emit("pageFocused", rec.windowId));
     wc.on("did-start-loading", () => this.emit("loading", rec.info.id, rec.windowId, true));
     wc.on("did-stop-loading", () => {
       this.emit("loading", rec.info.id, rec.windowId, false);
