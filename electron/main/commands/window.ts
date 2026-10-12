@@ -1,14 +1,15 @@
 import { screen } from "electron";
 import type { BrowserEngine } from "../engine/BrowserEngine";
 import { noArgs, record, str } from "../ipc/validate";
-import { isWebContent } from "../lib/urlPolicy";
+import { parseLaunch } from "../launch/launch";
 
 const EVENT_NAME = /^[a-z0-9:_-]{1,64}$/;
 const LABEL = /^(main|win-\d+|tab-[A-Za-z0-9-]+)$/;
 
 /** The web address the browser was started with (`drift https://…`), handed over once to the first window. */
 function launchUrlFrom(argv: string[]): string | null {
-  return argv.slice(1).find((a) => !a.startsWith("-") && isWebContent(a)) ?? null;
+  const target = parseLaunch(argv);
+  return target?.kind === "page" ? target.url : null;
 }
 
 /** Window and page-to-page commands the UI uses from its first moments. */

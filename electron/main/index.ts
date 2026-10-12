@@ -16,6 +16,9 @@ import { registerBackupCommands } from "./commands/backup";
 import { registerSyncCommands } from "./commands/sync";
 import { SyncState, startSyncInterval, type SyncDeps } from "./sync";
 import { InsightDocks, registerInsightCommands } from "./commands/insight";
+import { parseLaunch } from "./launch/launch";
+import { registerSiteAppCommands } from "./commands/siteApp";
+import { SiteApps } from "./siteApp";
 import { registerMediaCommands } from "./commands/media";
 import { registerSystemCommands } from "./commands/system";
 import { registerPageIndexCommands } from "./commands/pageIndex";
@@ -191,6 +194,38 @@ if (!app.requestSingleInstanceLock()) {
     // Last: it only fills in names nothing above has handled yet.
     const notPorted = registerNotPortedCommands(engine);
     console.info(`not ported yet (answering with "nothing"): ${notPorted.join(", ")}`);
+    // A link handed to the browser: a tab in the window that is open, or a window of its own when none is.
+    const openInBrowser = async (url: string): Promise<void> => {
+      const target = engine.windows.all()[0];
+      if (!target) {
+        await engine.createWindow({ startUrl: url });
+        return;
+      }
+      if (target.base.isMinimized()) target.base.restore();
+      target.base.focus();
+      target.send("open-new-tab", { url });
+    };
+    // A site in a window of its own (a desktop shortcut made by "Open site as an app").
+    const siteApps = new SiteApps(engine, profileDir, (url) => void openInBrowser(url));
+    registerSiteAppCommands(engine, siteApps);
+    // Every launch after the first reaches the running browser through here: the second process exits.
+    app.on("second-instance", (_event, argv) => {
+      const target = parseLaunch(argv);
+      if (target?.kind === "app") siteApps.open(new URL(target.url));
+      else if (target?.kind === "page") void openInBrowser(target.url);
+      else {
+        const front = engine.windows.all()[0];
+        if (front?.base.isMinimized()) front.base.restore();
+        front?.base.focus();
+      }
+    });
+
+    const launch = parseLaunch(process.argv);
+    if (launch?.kind === "app" && process.env.DRIFT_SMOKE !== "1" && !process.env.DRIFT_SHOT) {
+      // The site is all that is shown; the browser around it opens only if a link is handed back to it.
+      siteApps.open(new URL(launch.url));
+      return;
+    }
     // The first window opens where and how large it was last time.
     const g = settings.get().restoreWindowGeometry ? settings.get().windowGeometry : null;
     const win = await engine.createWindow({ bounds: g ? { x: g.x, y: g.y, width: g.width, height: g.height } : undefined });

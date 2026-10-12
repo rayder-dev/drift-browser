@@ -1,4 +1,4 @@
-import { app } from "electron";
+import { BaseWindow, app, shell } from "electron";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -794,6 +794,29 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       await rejects("the permission to restore is used up by one restore", call("restore_profile_backup", { path: backupFile, password: "long enough pw" }));
       testPicks.save = undefined;
       testPicks.file = undefined;
+
+      // A site in a window of its own, and its desktop shortcut (written to a throwaway "desktop").
+      const fakeDesktop = fs.mkdtempSync(path.join(os.tmpdir(), "drift-desktop-"));
+      app.setPath("desktop", fakeDesktop);
+      const lnk = (await call("create_site_app_shortcut", { url: srv.url("perm.html"), title: "Smoke: a site" })) as string;
+      rec("a site shortcut is written to the desktop with a safe name", lnk.startsWith(fakeDesktop) && lnk.endsWith(".lnk") && fs.existsSync(lnk), lnk);
+      const link = shell.readShortcutLink(lnk);
+      rec("the shortcut starts the browser with the site as its app", (link.args ?? "").includes(`--app=${srv.url("perm.html")}`), link.args);
+      const lnk2 = (await call("create_site_app_shortcut", { url: srv.url("perm.html"), title: "Smoke: a site" })) as string;
+      rec("a second shortcut with the same name does not replace the first", lnk2 !== lnk && fs.existsSync(lnk) && fs.existsSync(lnk2));
+      await rejects("only a website can be made a shortcut", call("create_site_app_shortcut", { url: "browser://newtab", title: "x" }));
+      const windowsBefore = BaseWindow.getAllWindows().length;
+      await call("open_site_as_app", { url: srv.url("perm.html"), title: "Smoke app" });
+      const windowsAfter = BaseWindow.getAllWindows().length;
+      rec("a site opens in a window of its own", windowsAfter === windowsBefore + 1);
+      await call("open_site_as_app", { url: srv.url("perm.html"), title: "Smoke app" });
+      rec("opening the same site again focuses that window instead of stacking another", BaseWindow.getAllWindows().length === windowsAfter);
+      await rejects("only a website can be opened as an app", call("open_site_as_app", { url: "javascript:alert(1)", title: null }));
+      await sleep(1500);
+      const appWindow = BaseWindow.getAllWindows().find((w) => w.getTitle() === "Smoke app");
+      const appWc = appWindow?.contentView.children[0] && (appWindow.contentView.children[0] as Electron.WebContentsView).webContents;
+      rec("the app window shows the site, with no bridge to the browser", !!appWc && appWc.getURL() === srv.url("perm.html") && (await appWc.executeJavaScript("typeof window.__drift")) === "undefined");
+      appWindow?.close();
 
       // Background budgets: a rule that says "always" slows a background tab's timers; coming back restores them.
       await call("update_settings", { patch: { tabBudgetEnabled: true, tabBudgetRules: [{ host: "127.0.0.1", policy: "always", cpuPercent: null, memoryMb: null, throttleWithAudio: true }] } });
