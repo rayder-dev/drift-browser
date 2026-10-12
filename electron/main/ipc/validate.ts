@@ -23,6 +23,16 @@ export function optBool(v: unknown): boolean | undefined {
   return v;
 }
 
+export function bool(v: unknown): boolean {
+  if (typeof v !== "boolean") throw new Error("expected boolean");
+  return v;
+}
+
+export function strList(v: unknown, maxItems = 10_000, maxLen = 8192): string[] {
+  if (!Array.isArray(v) || v.length > maxItems) throw new Error("expected list of strings");
+  return v.map((x) => str(x, maxLen));
+}
+
 /** Command with no arguments: accepts undefined, null or an empty object. */
 export const noArgs: Validator<void> = (raw) => {
   if (raw === undefined || raw === null) return;

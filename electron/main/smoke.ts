@@ -92,6 +92,25 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     await rejects("switch to an unknown profile refused", call("switch_profile", { id: "nope" }));
     rec("no avatar yet", (await call("get_profile_avatar", { id: "default" })) === null);
 
+    // Bookmarks and the hidden lock.
+    type Bm = { url: string; title: string; hidden: boolean; folderId: string | null };
+    await call("add_bookmark", { url: "https://a.test/?utm_source=x", title: "A" });
+    const bms = (await call("add_bookmark", { url: "https://a.test/", title: "A again" })) as Bm[];
+    rec("a bookmark is not added twice", bms.length === 1 && bms[0].title === "A");
+    const folder = (await call("create_bookmark_folder", { name: "Secret", hidden: true })) as { id: string };
+    await call("set_bookmark_folder", { urls: ["https://a.test/"], folderId: folder.id });
+    const filed = (await call("get_bookmarks")) as Bm[];
+    rec("filing into a private folder makes the bookmark private", filed.length === 1 && filed[0].hidden && filed[0].folderId === folder.id);
+    await call("set_hidden_lock_password", { next: "pw-1" });
+    await call("lock_hidden_bookmarks");
+    rec("locked: hidden bookmarks and private folders are not listed", ((await call("get_bookmarks")) as Bm[]).length === 0 && ((await call("get_bookmark_folders")) as unknown[]).length === 0);
+    rec("lock status says enabled and locked", JSON.stringify(await call("get_hidden_lock_status")) === '{"enabled":true,"unlocked":false}');
+    rec("a wrong password does not open it", (await call("unlock_hidden_bookmarks", { password: "nope" })) === false);
+    rec("the right password opens it", (await call("unlock_hidden_bookmarks", { password: "pw-1" })) === true && ((await call("get_bookmarks")) as Bm[]).length === 1);
+    await call("reset_hidden_bookmarks");
+    rec("reset removes the hidden items and the password", ((await call("get_bookmarks")) as Bm[]).length === 0 && JSON.stringify(await call("get_hidden_lock_status")) === '{"enabled":false,"unlocked":true}');
+    await rejects("a folder needs a name", call("create_bookmark_folder", { name: "  ", hidden: false }));
+
     await call("close_tab", { id: priv.id });
     await call("close_tab", { id: settings.id });
     rec("close_tab removes the tabs it was asked to", engine.tabs.list(win.id).length === base + 1, `tabs=${engine.tabs.list(win.id).length}`);

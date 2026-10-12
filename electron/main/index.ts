@@ -4,6 +4,10 @@ import path from "node:path";
 import { declareAppScheme } from "./app-protocol";
 import { registerTabCommands } from "./commands/tabs";
 import fs from "node:fs";
+import { FoldersStore } from "./bookmarks/folders";
+import { HiddenLock } from "./bookmarks/lock";
+import { BookmarksStore } from "./bookmarks/storage";
+import { registerBookmarkCommands } from "./commands/bookmarks";
 import { registerProfileCommands } from "./commands/profiles";
 import { registerSettingsCommands } from "./commands/settings";
 import { ProfilesStore } from "./profiles/profiles";
@@ -41,6 +45,11 @@ if (!app.requestSingleInstanceLock()) {
     registerTabCommands(engine);
     registerSettingsCommands(engine, settings);
     registerProfileCommands(engine, profiles);
+    registerBookmarkCommands(engine, {
+      bookmarks: new BookmarksStore(profileDir),
+      folders: new FoldersStore(profileDir),
+      lock: new HiddenLock(profileDir),
+    });
     const win = await engine.createWindow();
     if (process.env.DRIFT_SMOKE === "1") {
       const { runSmoke } = await import("./smoke");
