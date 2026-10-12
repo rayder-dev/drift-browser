@@ -10,6 +10,8 @@ import { BookmarksStore } from "./bookmarks/storage";
 import { registerBookmarkCommands } from "./commands/bookmarks";
 import { INJECTED } from "./injected";
 import { installAdblock } from "./adblock";
+import { registerAppearanceCommands } from "./commands/appearance";
+import { ThemesStore } from "./themes/themes";
 import { registerMediaCommands } from "./commands/media";
 import { registerPageIndexCommands } from "./commands/pageIndex";
 import { READING_PANEL_WIDTH, registerReadingCommands } from "./commands/reading";
@@ -89,6 +91,7 @@ if (!app.requestSingleInstanceLock()) {
     registerTabCommands(engine);
     registerSettingsCommands(engine, settings);
     registerProfileCommands(engine, profiles);
+    registerAppearanceCommands(engine, new ThemesStore(profileDir), profiles);
     const downloadsStore = new DownloadsStore(profileDir);
     const downloads = new DownloadManager(downloadsStore, () => settings.get(), (event, payload) => engine.broadcast(event, payload));
     engine.sessions.onSessionCreated((ses, key) => downloads.attach(ses, key.kind === "private"));

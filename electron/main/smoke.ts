@@ -7,6 +7,7 @@ import path from "node:path";
 import type { TabInfo } from "../shared/ipc";
 import type { BrowserEngine } from "./engine/BrowserEngine";
 import type { DriftWindow } from "./engine/WindowManager";
+import { testPicks } from "./lib/dialogs";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -703,6 +704,50 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       await sleep(500);
       rec("an article a page sends unasked never reaches the panel", !(await evs()).slice(rmark).some((e) => e.event === "reading-mode-content"));
       await call("close_tab", { id: art.id });
+
+      // Pictures and themes the person hands the browser. The file dialog is answered by the test.
+      const art2 = fs.mkdtempSync(path.join(os.tmpdir(), "drift-art-"));
+      const png = path.join(art2, "pic.png");
+      fs.writeFileSync(png, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]));
+      const notPicture = path.join(art2, "fake.png");
+      fs.writeFileSync(notPicture, "<html><script>alert(1)</script></html>");
+      testPicks.file = png;
+      rec("no wallpaper to begin with", (await call("get_newtab_wallpaper")) === null);
+      rec("choosing a wallpaper reports done", (await call("set_newtab_wallpaper")) === true);
+      const wp = (await call("get_newtab_wallpaper")) as { url: string; x: number; y: number };
+      rec("the wallpaper comes back as a centred data URL", wp.url.startsWith("data:image/png;base64,") && wp.x === 50 && wp.y === 50);
+      await call("set_newtab_wallpaper_position", { x: 20, y: 70 });
+      rec("its framing is kept", ((await call("get_newtab_wallpaper")) as { x: number; y: number }).x === 20);
+      testPicks.file = notPicture;
+      await rejects("a file that is not a picture is refused", call("set_newtab_wallpaper"));
+      rec("the refused file did not replace the wallpaper", ((await call("get_newtab_wallpaper")) as { url: string }).url === wp.url);
+      testPicks.file = null;
+      rec("dismissing the picker changes nothing", (await call("set_newtab_wallpaper")) === false);
+      await call("clear_newtab_wallpaper");
+      rec("clearing removes it", (await call("get_newtab_wallpaper")) === null);
+      testPicks.file = png;
+      const avatarOwner = (await call("get_active_profile")) as string;
+      rec("a profile takes a picture", (await call("set_profile_avatar", { id: avatarOwner })) === true && ((await call("get_profile_avatar", { id: avatarOwner })) as { url: string }).url.startsWith("data:image/png"));
+      await rejects("an avatar for a profile that does not exist is refused", call("set_profile_avatar", { id: "../../x" }));
+      rec("an unknown profile has no avatar", (await call("get_profile_avatar", { id: "../../x" })) === null);
+      await call("clear_profile_avatar", { id: avatarOwner });
+      rec("clearing the avatar goes back to the initial", (await call("get_profile_avatar", { id: avatarOwner })) === null);
+      testPicks.file = undefined;
+
+      const themeDir = path.join(art2, "theme");
+      fs.mkdirSync(themeDir);
+      fs.writeFileSync(path.join(themeDir, "theme.json"), JSON.stringify({ format: 1, id: "smoke-night", name: { en: "Night", ru: "Ночь" }, description: { en: "Dark.", ru: "Тёмная." }, mode: "dark", palette: { panel: "#0e1d16", text: "#d9e9de", accent: "#7fd1a0" }, scene: "scene.svg" }));
+      fs.writeFileSync(path.join(themeDir, "scene.svg"), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect width="4" height="4" fill="#123"/></svg>');
+      testPicks.folder = themeDir;
+      const installed = (await call("pick_and_install_theme")) as { id: string; hasScene: boolean } | null;
+      rec("a theme folder is installed and listed", installed?.id === "smoke-night" && installed.hasScene && ((await call("list_themes")) as { id: string }[]).some((t) => t.id === "smoke-night"));
+      rec("its scene and preview are served as pictures", String(await call("get_theme_scene", { id: "smoke-night" })).startsWith("data:image/svg+xml") && String(await call("get_theme_preview", { id: "smoke-night" })).startsWith("data:image/svg+xml"));
+      fs.writeFileSync(path.join(themeDir, "scene.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+      await rejects("a theme whose scene has script is refused", call("pick_and_install_theme"));
+      rec("a theme can be removed", (await call("remove_theme", { id: "smoke-night" })) === true && ((await call("list_themes")) as unknown[]).length === 0);
+      testPicks.folder = undefined;
+      await call("set_page_theme", { palette: { bgApp: "#17181c", bgPanel: "#26282e", text: "#ecedef", textSecondary: "#9ba0aa", border: "#35373d", accent: "#6c87f5", onAccent: "#ffffff" } });
+      await rejects("a palette colour that could escape the stylesheet is refused", call("set_page_theme", { palette: { bgApp: "red; } body{display:none", bgPanel: "#26282e", text: "#ecedef", textSecondary: "#9ba0aa", border: "#35373d", accent: "#6c87f5", onAccent: "#ffffff" } }));
 
       // Screenshots of a tall page: one picture, and the page in screen-high tiles.
       const tall = (await call("create_tab", { url: srv.url("tall.html") })) as TabInfo;

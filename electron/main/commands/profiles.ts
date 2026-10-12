@@ -43,9 +43,6 @@ export function registerProfileCommands(engine: BrowserEngine, profiles: Profile
     },
   });
 
-  // Until the images module is ported no profile has a picture; "none" is a valid answer.
-  engine.commands.register("get_profile_avatar", { allow: everywhere, validate: (raw) => ({ id: id64(raw) }), handler: () => null });
-
   // The page confirms it has saved its open tabs before the restart.
   engine.commands.register("session_flushed", {
     allow: everywhere,

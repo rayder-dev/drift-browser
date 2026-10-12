@@ -12,15 +12,12 @@ const NOT_PORTED: readonly (readonly [command: string, emptyAnswer: unknown])[] 
   ["list_tab_groups", []],
   ["get_throttled_tabs", []],
   ["list_plugin_ui", []],
-  ["list_themes", []],
-  ["get_newtab_wallpaper", null],
   ["get_app_lock_status", { enabled: false, unlocked: true }],
   ["set_insight_panel_open", null],
   // Cut-outs in the page's corner so the tab preview card shows through. A view cannot be clipped
   // the way the old window region was; the preview will be drawn in the overlay instead.
   ["set_content_overlay", null],
   ["save_tab_groups", null],
-  ["set_page_theme", null],
 ];
 
 export function registerNotPortedCommands(engine: BrowserEngine): string[] {
