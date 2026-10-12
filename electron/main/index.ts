@@ -15,6 +15,7 @@ import { ThemesStore } from "./themes/themes";
 import { registerBackupCommands } from "./commands/backup";
 import { registerSyncCommands } from "./commands/sync";
 import { SyncState, startSyncInterval, type SyncDeps } from "./sync";
+import { InsightDocks, registerInsightCommands } from "./commands/insight";
 import { registerMediaCommands } from "./commands/media";
 import { registerSystemCommands } from "./commands/system";
 import { registerPageIndexCommands } from "./commands/pageIndex";
@@ -88,9 +89,16 @@ if (!app.requestSingleInstanceLock()) {
     const settings = new SettingsStore();
     // Windows whose reading panel is open: the page makes room for it on the right.
     const readingPanelWindows = new Set<string>();
+    // The developer tools panel, docked to one edge of a window.
+    const insightDocks = new InsightDocks();
     engine.insets = (win) => {
       const { chromeHeight, sidebarInset } = layoutMetrics(settings.get());
-      return { top: chromeHeight, left: sidebarInset, right: readingPanelWindows.has(win.id) ? READING_PANEL_WIDTH : 0, bottom: 0 };
+      return {
+        top: chromeHeight,
+        left: sidebarInset + insightDocks.on(win.id, "left"),
+        right: (readingPanelWindows.has(win.id) ? READING_PANEL_WIDTH : 0) + insightDocks.on(win.id, "right"),
+        bottom: insightDocks.on(win.id, "bottom"),
+      };
     };
     registerTabCommands(engine);
     registerSettingsCommands(engine, settings);
@@ -143,6 +151,7 @@ if (!app.requestSingleInstanceLock()) {
     registerTabFeatureCommands(engine, settings, tabFlags);
     registerSuspensionCommands(engine, () => settings.get(), tabFlags);
     registerMediaCommands(engine);
+    registerInsightCommands(engine, insightDocks);
     // The live checks restore a backup too; they must not restart the browser they run in.
     registerBackupCommands(engine, profiles, profileDir, process.env.DRIFT_SMOKE === "1" ? () => undefined : undefined);
     registerSystemCommands(engine, new HiddenLock(profileDir, "app_lock.json"));

@@ -795,6 +795,35 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       testPicks.save = undefined;
       testPicks.file = undefined;
 
+      // Developer tools: the protocol bridge, a heap summary, and the docked panel making room.
+      const dev = (await call("create_tab", { url: srv.url("perm.html") })) as TabInfo;
+      await sleep(1800);
+      const sum2 = (await call("cdp_send", { id: dev.id, method: "Runtime.evaluate", params: { expression: "6*7", returnByValue: true } })) as { result: { value: number } };
+      rec("cdp_send runs a protocol method on the page", sum2.result.value === 42, JSON.stringify(sum2));
+      await rejects("a protocol error comes back as an error", call("cdp_send", { id: dev.id, method: "No.suchMethod", params: null }));
+      await rejects("a tab that is not there is refused", call("cdp_send", { id: "nope", method: "Runtime.evaluate", params: {} }));
+      const devMark = (await evs()).length;
+      await call("cdp_listen", { id: dev.id, events: ["Runtime.consoleAPICalled"] });
+      await call("cdp_send", { id: dev.id, method: "Runtime.enable", params: null });
+      await engine.tabs.webContentsOf(dev.id)!.executeJavaScript("console.log('from the page')");
+      await sleep(400);
+      const cdpEvents = (await evs()).slice(devMark).filter((e) => e.event === "cdp-events");
+      rec("a listened-for protocol event reaches the interface", cdpEvents.some((e) => JSON.stringify(e.payload).includes("Runtime.consoleAPICalled")), JSON.stringify(cdpEvents).slice(0, 160));
+      await call("cdp_unlisten", { id: dev.id });
+      const devMark2 = (await evs()).length;
+      await engine.tabs.webContentsOf(dev.id)!.executeJavaScript("console.log('after')");
+      await sleep(300);
+      rec("after cdp_unlisten nothing more arrives", !(await evs()).slice(devMark2).some((e) => e.event === "cdp-events"));
+      const heap = (await call("insight_heap_snapshot", { id: dev.id })) as { totalSize: number; classes: { name: string }[]; statistics: Record<string, number> };
+      rec("a heap snapshot is summarised by class", heap.totalSize > 100_000 && heap.classes.length > 5 && typeof heap.statistics.strings === "number", `${heap.totalSize} bytes, ${heap.classes.length} classes`);
+      const devWin = engine.windows.get(engine.tabs.windowIdOf(dev.id)!)!;
+      const widthBefore = devWin.pageBounds().width;
+      await call("set_insight_panel_open", { open: true, side: "right", size: 300 });
+      rec("the docked panel takes room from the page", devWin.pageBounds().width === widthBefore - 300, `${widthBefore} -> ${devWin.pageBounds().width}`);
+      await call("set_insight_panel_open", { open: false, side: null, size: null });
+      rec("closing the panel gives the room back", devWin.pageBounds().width === widthBefore);
+      await call("close_tab", { id: dev.id });
+
       // Screenshots of a tall page: one picture, and the page in screen-high tiles.
       const tall = (await call("create_tab", { url: srv.url("tall.html") })) as TabInfo;
       await sleep(2500);
