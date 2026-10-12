@@ -1,4 +1,5 @@
-import { WebContentsView, type WebContents } from "electron";
+import { WebContentsView, webContents, type WebContents } from "electron";
+import { EVENT_CHANNEL } from "../../shared/ipc";
 import { CommandRegistry } from "../ipc/registry";
 import { registerAppProtocol } from "../app-protocol";
 import { lockUiNavigation } from "../security";
@@ -45,6 +46,14 @@ export class BrowserEngine {
 
   isUi(wc: WebContents): boolean {
     return this.uiContents.has(wc.id);
+  }
+
+  /** Sends an event to every open browser page (chrome views and internal pages). */
+  broadcast(event: string, payload: unknown): void {
+    for (const id of this.uiContents) {
+      const wc = webContents.fromId(id);
+      if (wc && !wc.isDestroyed()) wc.send(EVENT_CHANNEL, { event, payload });
+    }
   }
 
   async createWindow(): Promise<DriftWindow> {

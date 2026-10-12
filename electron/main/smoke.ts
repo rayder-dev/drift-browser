@@ -67,6 +67,19 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("private tab uses a non-persistent session", !pses.isPersistent() && pses !== wc.session, `persistent=${pses.isPersistent()}`);
     rec("regular tabs share one session", wc.session === swc2.session);
 
+    // Settings: defaults, limits, lockstep and tolerance for bad input.
+    const s0 = (await call("get_settings")) as Record<string, unknown>;
+    rec("get_settings returns the defaults", s0.sidebarWidth === 160 && s0.searchEngine === "google" && s0.startupMode === "restore-session");
+    const s1 = (await call("update_settings", { patch: { sidebarWidth: 99999, previewAnimationSpeedMs: -5, suspendAfterMinutes: 0 } })) as Record<string, unknown>;
+    rec("numeric settings are clamped", s1.sidebarWidth === 480 && s1.previewAnimationSpeedMs === 0 && s1.suspendAfterMinutes === 1, JSON.stringify([s1.sidebarWidth, s1.previewAnimationSpeedMs, s1.suspendAfterMinutes]));
+    const s2 = (await call("update_settings", { patch: { sidebarWidth: "wide", notASetting: 1, adblockEnabled: "yes", httpsOnlyAllowlist: ["https://WWW.Example.com:8080/a?b"] } })) as Record<string, unknown>;
+    rec("wrongly typed and unknown settings are ignored", s2.sidebarWidth === 480 && s2.adblockEnabled === true && !("notASetting" in s2));
+    rec("host lists are normalised", JSON.stringify(s2.httpsOnlyAllowlist) === '["example.com"]', JSON.stringify(s2.httpsOnlyAllowlist));
+    const s3 = (await call("update_settings", { patch: { startupMode: "new-tab", tabCloseButton: "never", searchEngine: "nope" } })) as Record<string, unknown>;
+    rec("startup mode keeps restore-session in step", s3.startupMode === "new-tab" && s3.restoreLastSessionOnLaunch === false);
+    rec("old 'never' close-button value reads as hover; unknown engine falls back", s3.tabCloseButton === "hover" && s3.searchEngine === "google");
+    rec("get_ui_language answers en or ru", ["en", "ru"].includes((await call("get_ui_language")) as string));
+
     await call("close_tab", { id: priv.id });
     await call("close_tab", { id: settings.id });
     rec("close_tab removes the tabs it was asked to", engine.tabs.list(win.id).length === base + 1, `tabs=${engine.tabs.list(win.id).length}`);
