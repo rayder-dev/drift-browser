@@ -4,6 +4,7 @@ import { CommandRegistry } from "../ipc/registry";
 import { registerAppProtocol } from "../app-protocol";
 import { lockUiNavigation } from "../security";
 import { OverlayManager } from "./OverlayManager";
+import { PageScripts } from "./PageScripts";
 import { SessionManager } from "./SessionManager";
 import { TabManager } from "./TabManager";
 import { DriftWindow, WindowManager, type Insets } from "./WindowManager";
@@ -11,6 +12,15 @@ import { DriftWindow, WindowManager, type Insets } from "./WindowManager";
 /** The overlay of the first window is "overlay"; the others are "overlay-<window label>". */
 export function overlayLabel(windowLabel: string): string {
   return windowLabel === "main" ? "overlay" : `overlay-${windowLabel}`;
+}
+
+export interface CreateWindowOptions {
+  incognito?: boolean;
+  /** The page the window's first tab opens, for a link opened in a new window. */
+  startUrl?: string;
+  bounds?: { x?: number; y?: number; width?: number; height?: number };
+  /** Runs once the window exists and before its UI starts, e.g. to move a tab into it. */
+  beforeLoad?: (win: DriftWindow) => void;
 }
 
 export interface EngineConfig {
@@ -29,13 +39,15 @@ export class BrowserEngine {
   readonly sessions = new SessionManager();
   readonly windows = new WindowManager();
   readonly commands = new CommandRegistry();
+  /** Scripts that run inside every web page a tab loads, and the commands those pages may send back. */
+  readonly scripts = new PageScripts();
   readonly tabs: TabManager;
   readonly overlays: OverlayManager;
   private readonly uiContents = new Set<number>();
 
   constructor(private readonly cfg: EngineConfig) {
     this.sessions.onSessionCreated((ses) => registerAppProtocol(ses, cfg.distDir));
-    this.tabs = new TabManager(this.windows, this.sessions, cfg.uiPreload, (wc) => this.registerUi(wc));
+    this.tabs = new TabManager(this.windows, this.sessions, cfg.uiPreload, (wc) => this.registerUi(wc), this.scripts);
     this.overlays = new OverlayManager(this.sessions, cfg.uiPreload, (wc) => this.registerUi(wc));
     // A click on the page closes the menu or suggestions that are open over it.
     this.tabs.on("pageFocused", (windowId) => {
@@ -112,7 +124,7 @@ export class BrowserEngine {
     for (const win of this.windows.all()) win.setInsets(this.insets());
   }
 
-  async createWindow(): Promise<DriftWindow> {
+  async createWindow(opts: CreateWindowOptions = {}): Promise<DriftWindow> {
     const chrome = new WebContentsView({
       webPreferences: {
         session: this.sessions.get({ kind: "regular" }),
@@ -124,9 +136,13 @@ export class BrowserEngine {
     });
     this.registerUi(chrome.webContents);
     lockUiNavigation(chrome.webContents);
-    const win = new DriftWindow(this.windows.nextLabel(), chrome, { title: "Drift", width: 1200, height: 800 });
+    const win = new DriftWindow(this.windows.nextLabel(), chrome, { title: "Drift", width: 1200, height: 800, ...opts.bounds });
+    win.incognito = opts.incognito === true;
+    win.startUrl = opts.startUrl ?? null;
     win.setInsets(this.insets());
     this.windows.add(win);
+    // Before the page loads: its first question is which tabs it already has.
+    opts.beforeLoad?.(win);
     await chrome.webContents.loadURL("drift-app://app/index.html");
     return win;
   }

@@ -3,7 +3,9 @@ import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import type { TabInfo } from "../../shared/ipc";
 import { NEW_TAB_URL, internalAddressOf, resolveInternalPage } from "../../shared/internalPages";
+import { isWebContent } from "../lib/urlPolicy";
 import { isAllowedTabUrl, lockTabNavigation, lockUiNavigation } from "../security";
+import type { PageScripts } from "./PageScripts";
 import type { SessionKey, SessionManager } from "./SessionManager";
 import type { DriftWindow, WindowManager } from "./WindowManager";
 
@@ -22,6 +24,8 @@ interface TabRecord {
   view: WebContentsView;
   /** A browser page (gets the UI preload) as opposed to web content (gets none). */
   internal: boolean;
+  /** True while the blank page is loaded and the page scripts are being installed: nothing to report yet. */
+  settling: boolean;
 }
 
 export type TabManagerEvents = {
@@ -65,8 +69,24 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     private readonly sessions: SessionManager,
     private readonly uiPreload: string,
     private readonly registerUi: (wc: WebContents) => void,
+    private readonly scripts: PageScripts,
   ) {
     super();
+  }
+
+  /** Tabs closed in each window, newest last, so "reopen closed tab" can bring them back. */
+  private readonly closedTabs = new Map<string, { url: string; title: string }[]>();
+
+  /** The tabs closed in `windowId`, most recently closed first. */
+  recentlyClosed(windowId: string): TabInfo[] {
+    return [...(this.closedTabs.get(windowId) ?? [])].reverse().map((t, i) => ({ id: `closed-${i}`, url: t.url, title: t.title, incognito: false }));
+  }
+
+  /** Opens the most recently closed tab of `windowId` again; null when there is none. */
+  reopenClosed(windowId: string): TabInfo | null {
+    const stack = this.closedTabs.get(windowId);
+    const last = stack?.pop();
+    return last ? this.create({ windowId, url: last.url }) : null;
   }
 
   list(windowId: string): TabInfo[] {
@@ -79,6 +99,11 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
 
   activeOf(windowId: string): string | undefined {
     return this.active.get(windowId);
+  }
+
+  /** The window a tab is in. */
+  windowIdOf(id: string): string | undefined {
+    return this.tabs.get(id)?.windowId;
   }
 
   /** The tab a webContents belongs to, if it is one of ours. */
@@ -96,7 +121,8 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     const win = this.windows.get(opts.windowId);
     if (!win) throw new Error("no such window");
     const address = opts.url?.trim() || NEW_TAB_URL;
-    const rec = this.build(win, address, !!opts.incognito);
+    // Everything opened in a private window is private.
+    const rec = this.build(win, address, !!opts.incognito || win.incognito);
     this.tabs.set(rec.info.id, rec);
     this.emit("created", rec.info, win.id, !!opts.background);
     if (!opts.background) this.activate(rec.info.id);
@@ -122,6 +148,13 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     const wasActive = this.active.get(rec.windowId) === id;
     win?.release(rec.view);
     this.tabs.delete(id);
+    // A private tab leaves no trace to reopen; a browser page or blank tab is not worth reopening.
+    if (!rec.info.incognito && isWebContent(rec.info.url)) {
+      const stack = this.closedTabs.get(rec.windowId) ?? [];
+      stack.push({ url: rec.info.url, title: rec.info.title });
+      if (stack.length > 25) stack.shift();
+      this.closedTabs.set(rec.windowId, stack);
+    }
     rec.view.webContents.close();
     this.emit("closed", id, rec.windowId);
     if (wasActive) {
@@ -204,8 +237,9 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       rec.internal = internal;
       rec.info.url = address;
       rec.info.title = "";
+      rec.settling = false;
     } else {
-      rec = { info: { id: randomUUID(), url: address, title: "", incognito }, windowId: win.id, view, internal };
+      rec = { info: { id: randomUUID(), url: address, title: "", incognito }, windowId: win.id, view, internal, settling: false };
     }
     if (internal) {
       this.registerUi(wc);
@@ -214,7 +248,23 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       lockTabNavigation(wc, (u) => this.create({ windowId: rec.windowId, url: u, incognito }));
     }
     this.watch(rec);
-    void wc.loadURL(internalUrl ?? address);
+    if (internalUrl !== null) {
+      void wc.loadURL(internalUrl);
+    } else {
+      // The page scripts must be in place before the first byte of the page is read. The DevTools
+      // protocol only answers once the view has a page, so a blank one comes first (and is not
+      // reported as a navigation).
+      const ctx = { tabId: rec.info.id, incognito, windowId: win.id };
+      rec.settling = true;
+      void wc
+        .loadURL("about:blank")
+        .then(() => this.scripts.install(wc, ctx))
+        .catch((e) => console.error("could not install page scripts:", e))
+        .then(() => {
+          rec.settling = false;
+          if (!wc.isDestroyed()) void wc.loadURL(address);
+        });
+    }
     return rec;
   }
 
@@ -240,6 +290,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     // A browser page shows its sentinel address; a web page shows what it loaded.
     const addressOf = (url: string) => internalAddressOf(url) ?? url;
     const moved = (url: string, inPage: boolean) => {
+      if (rec.settling) return;
       rec.info.url = addressOf(url);
       // Until the page names itself, the host stands in for a title.
       if (!inPage) rec.info.title = hostnameOrUrl(rec.info.url);
@@ -248,13 +299,16 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       navState();
     };
     wc.on("focus", () => this.emit("pageFocused", rec.windowId));
-    wc.on("did-start-loading", () => this.emit("loading", rec.info.id, rec.windowId, true));
+    wc.on("did-start-loading", () => {
+      if (!rec.settling) this.emit("loading", rec.info.id, rec.windowId, true);
+    });
     wc.on("did-stop-loading", () => {
+      if (rec.settling) return;
       this.emit("loading", rec.info.id, rec.windowId, false);
       navState();
     });
     wc.on("page-title-updated", (_e, title) => {
-      if (title.trim() === "") return;
+      if (rec.settling || title.trim() === "") return;
       rec.info.title = title;
       push();
       this.emit("titled", rec.info, rec.windowId);

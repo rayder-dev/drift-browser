@@ -8,6 +8,8 @@ import { FoldersStore } from "./bookmarks/folders";
 import { HiddenLock } from "./bookmarks/lock";
 import { BookmarksStore } from "./bookmarks/storage";
 import { registerBookmarkCommands } from "./commands/bookmarks";
+import { INJECTED } from "./injected";
+import { TabFlags, registerTabFeatureCommands } from "./commands/tabFeatures";
 import { registerOverlayCommands } from "./commands/overlay";
 import { registerSuggestionCommands } from "./commands/suggestions";
 import { registerNewTabCommands } from "./commands/newtab";
@@ -77,6 +79,10 @@ if (!app.requestSingleInstanceLock()) {
     const bookmarkLock = new HiddenLock(profileDir);
     registerBookmarkCommands(engine, { bookmarks, folders: new FoldersStore(profileDir), lock: bookmarkLock });
     registerSuggestionCommands(engine, settings, history, bookmarks, bookmarkLock);
+    // Scripts every web page gets before it loads (more are added as their features are ported).
+    engine.scripts.provide("find", () => INJECTED.find);
+    engine.scripts.provide("suspension", () => INJECTED.suspension);
+    registerTabFeatureCommands(engine, settings, new TabFlags());
     registerWindowCommands(engine);
     registerOverlayCommands(engine);
     registerSessionCommands(engine, new SessionStore(profileDir));
@@ -84,7 +90,10 @@ if (!app.requestSingleInstanceLock()) {
     // Last: it only fills in names nothing above has handled yet.
     const notPorted = registerNotPortedCommands(engine);
     console.info(`not ported yet (answering with "nothing"): ${notPorted.join(", ")}`);
-    const win = await engine.createWindow();
+    // The first window opens where and how large it was last time.
+    const g = settings.get().restoreWindowGeometry ? settings.get().windowGeometry : null;
+    const win = await engine.createWindow({ bounds: g ? { x: g.x, y: g.y, width: g.width, height: g.height } : undefined });
+    if (g?.maximized) win.base.maximize();
     if (process.env.DRIFT_SHOT) {
       const { runShot } = await import("./smoke");
       await runShot(engine, win, process.env.DRIFT_SHOT);

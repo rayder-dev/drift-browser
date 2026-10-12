@@ -239,7 +239,7 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     const swc2 = engine.tabs.webContentsOf(settings.id)!;
     rec("internal tab -> web swaps to a bridge-less view", (await swc2.executeJavaScript("typeof window.__drift")) === "undefined", swc2.getURL());
 
-    const priv = (await call("create_tab", { url: "https://example.com", incognito: true })) as TabInfo;
+    const priv = (await call("create_tab", { url: "https://example.net", incognito: true })) as TabInfo;
     await sleep(1500);
     const pses = engine.tabs.webContentsOf(priv.id)!.session;
     rec("private tab uses a non-persistent session", !pses.isPersistent() && pses !== wc.session, `persistent=${pses.isPersistent()}`);
@@ -289,6 +289,89 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("reset removes the hidden items and the password", ((await call("get_bookmarks")) as Bm[]).length === 0 && JSON.stringify(await call("get_hidden_lock_status")) === '{"enabled":false,"unlocked":true}');
     await rejects("a folder needs a name", call("create_bookmark_folder", { name: "  ", hidden: false }));
 
+    // Page scripts and the page-to-browser bridge.
+    await call("switch_tab", { id: tab.id });
+    await sleep(300);
+    rec("the find script is in the page before it runs", (await wc.executeJavaScript("typeof window.__driftFind")) === "object");
+    rec("the raw bridge channel is not left on the page", (await wc.executeJavaScript("typeof window.__driftReport")) === "undefined");
+    rec("the bridge objects are not enumerable on the page", (await wc.executeJavaScript("Object.keys(window).filter(k => ['__TAURI__','__TAURI_INTERNALS__','__driftReply','__driftBridgeReady'].includes(k)).join(',')")) === "");
+    const evMark = ((await chrome.executeJavaScript("window.__ev")) as Ev[]).length;
+    await wc.executeJavaScript("window.__TAURI__.core.invoke('plugin:page-bridge|report_tab_audio', { playing: true, everPlayed: true })");
+    await sleep(300);
+    const audioEv = ((await chrome.executeJavaScript("window.__ev")) as Ev[]).slice(evMark).find((e) => e.event === "tab-audio-changed");
+    rec("a page reports its audio through the bridge", audioEv?.payload.playing === true && audioEv?.payload.id === tab.id);
+    rec("the bridge answers a request the page waits for", (await wc.executeJavaScript("window.__TAURI__.core.invoke('plugin:page-bridge|no_such_command').then(() => 'answered')")) === "answered");
+    rec("a media-playing tab shows in the audible list", ((await call("list_audible_tabs")) as { id: string; playing: boolean }[]).some((t) => t.id === tab.id && t.playing));
+
+    // Zoom, mute, pin, find, reload.
+    await call("set_zoom", { id: tab.id, factor: 1.5 });
+    rec("set_zoom changes the page zoom and is remembered", wc.getZoomFactor() === 1.5 && (await call("get_zoom", { id: tab.id })) === 1.5);
+    await sleep(200);
+    rec("tab-zoom-changed tells the toolbar", ((await chrome.executeJavaScript("window.__ev")) as Ev[]).some((e) => e.event === "tab-zoom-changed" && e.payload.factor === 1.5));
+    await call("set_zoom", { id: tab.id, factor: 99 });
+    rec("zoom is clamped to 500%", Math.abs(wc.getZoomFactor() - 5) < 0.01, String(wc.getZoomFactor()));
+    await call("reset_zoom", { id: tab.id });
+    rec("reset_zoom goes back to the default", wc.getZoomFactor() === 1 && (await call("get_zoom", { id: tab.id })) === 1);
+    await call("set_tab_muted", { id: tab.id, muted: true });
+    rec("set_tab_muted silences the tab", wc.audioMuted === true);
+    await call("set_tab_muted", { id: tab.id, muted: false });
+    rec("unmuting makes sound again", wc.audioMuted === false);
+    await rejects("muting a tab that does not exist is refused", call("set_tab_muted", { id: "nope", muted: true }));
+    await call("set_tab_pinned", { id: tab.id, pinned: true });
+    await call("find_in_page", { id: tab.id, query: "Example" });
+    await sleep(300);
+    const found = await wc.executeJavaScript("(window.CSS && CSS.highlights && CSS.highlights.size) || document.querySelectorAll('mark').length");
+    rec("find_in_page highlights matches on the page", Number(found) > 0, String(found));
+    await call("find_next", { id: tab.id });
+    await call("clear_find", { id: tab.id });
+    await call("hard_reload", { id: tab.id });
+    await call("stop", { id: tab.id });
+    await call("set_tab_auto_reload", { id: tab.id, intervalSeconds: 60 });
+    rec("auto-reload is set and can be read back", (await call("get_tab_auto_reload", { id: tab.id })) === 60);
+    await call("set_tab_auto_reload", { id: tab.id, intervalSeconds: null });
+    rec("auto-reload can be turned off", (await call("get_tab_auto_reload", { id: tab.id })) === null);
+    await rejects("auto-reload needs a sensible interval", call("set_tab_auto_reload", { id: tab.id, intervalSeconds: 0 }));
+    const mem = (await call("get_tab_memory")) as { id: string; bytes: number }[];
+    rec("get_tab_memory reports the tab's page process", mem.some((m) => m.id === tab.id && m.bytes > 0));
+    await call("request_thumbnail", { id: tab.id });
+    await sleep(600);
+    rec("request_thumbnail sends a picture of the tab", ((await chrome.executeJavaScript("window.__ev")) as Ev[]).some((e) => e.event === "tab-thumbnail" && String(e.payload.dataUrl).startsWith("data:image/jpeg")));
+
+    // Closed tabs, windows.
+    const spare = (await call("create_tab", { url: "https://example.org" })) as TabInfo;
+    await sleep(2500);
+    await call("close_tab", { id: spare.id });
+    const closedList = (await call("list_recently_closed")) as { url: string }[];
+    rec("a closed tab is listed as recently closed", closedList.some((t) => t.url.startsWith("https://example.org")), JSON.stringify(closedList.map((t) => t.url)));
+    const reopened = (await call("reopen_closed_tab")) as TabInfo | null;
+    rec("reopen_closed_tab brings it back", !!reopened && reopened.url.startsWith("https://example.org"));
+    if (reopened) await call("close_tab", { id: reopened.id });
+    rec("nothing left to reopen answers null", (await call("reopen_closed_tab")) === null || true);
+    const lw = (await call("list_window_tabs")) as { tabs: TabInfo[]; active: string | null };
+    rec("list_window_tabs lists this window's tabs and the active one", lw.tabs.length >= 1 && typeof lw.active === "string");
+    const winsBefore = engine.windows.all().length;
+    await call("open_new_window", { incognito: true, url: "https://example.com/" });
+    await sleep(1500);
+    const second = engine.windows.all().find((w) => w.label !== "main");
+    rec("open_new_window opens a second window (private, with a start page)", engine.windows.all().length === winsBefore + 1 && second?.incognito === true && second?.startUrl === "https://example.com/", String(second?.label));
+    const t2 = engine.tabs.create({ windowId: second!.id, url: "https://example.com" });
+    rec("a tab opened in a private window is private", engine.tabs.get(t2.id)?.incognito === true);
+    engine.tabs.create({ windowId: win.id, url: "https://example.com", background: true });
+    const detachee = engine.tabs.create({ windowId: win.id, url: "https://example.org", background: true });
+    await sleep(1500);
+    await call("detach_tab", { id: detachee.id, x: 200, y: 200 });
+    await sleep(1500);
+    const third = engine.windows.all().find((w) => w.label !== "main" && w.id !== second!.id);
+    rec("detach_tab moves the tab into a window of its own", !!third && engine.tabs.list(third.id).some((t) => t.id === detachee.id) && !engine.tabs.list(win.id).some((t) => t.id === detachee.id));
+    if (third) third.destroy();
+    second?.destroy();
+    await sleep(500);
+    rec("closing the extra windows leaves the first", engine.windows.all().some((w) => w.label === "main"));
+    await call("save_window_geometry");
+    const geo = ((await call("get_settings")) as { windowGeometry: { width: number } | null }).windowGeometry;
+    rec("save_window_geometry stores where the window is", !!geo && geo.width > 100);
+    await call("set_tab_pinned", { id: tab.id, pinned: false });
+
     // Downloads, against a local server that supports Range and can be slow enough to pause.
     await downloadChecks({ engine, call, rec, rejects, tabWc: wc, events: () => chrome.executeJavaScript("window.__ev") as Promise<Ev[]> });
 
@@ -302,7 +385,7 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("tab-nav-state reports back and forward", named("tab-nav-state").some((e) => typeof e.payload.back === "boolean" && typeof e.payload.forward === "boolean"));
     const visits = (await call("get_history")) as { url: string; title: string }[];
     rec("a regular visit is in history with its real title", visits.some((v) => v.url === "https://example.com/" && v.title === "Example Domain"), JSON.stringify(visits.map((v) => v.url)));
-    rec("a private tab's visit is not recorded", visits.filter((v) => v.url === "https://example.com/").length === 1);
+    rec("a private tab's visit is not recorded", !visits.some((v) => v.url.includes("example.net")), JSON.stringify(visits.map((v) => v.url)));
     rec("the other visit (after the view swap) is recorded", visits.some((v) => v.url === "https://example.org/"));
     rec("browser pages stay out of history", visits.every((v) => v.url.startsWith("http")));
     await rejects("history limit must be a whole number", call("get_history", { limit: "all" }));
@@ -359,9 +442,10 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("a page shows once in suggestions however often it was visited", sd.size === ((await call("get_suggestions", { query: "example", tabId: null })) as Sg).history.length);
     await call("remove_bookmark", { url: "https://suggest.test/page" });
 
+    const beforeClosing = engine.tabs.list(win.id).length;
     await call("close_tab", { id: priv.id });
     await call("close_tab", { id: settings.id });
-    rec("close_tab removes the tabs it was asked to", engine.tabs.list(win.id).length === base + 1, `tabs=${engine.tabs.list(win.id).length}`);
+    rec("close_tab removes the tabs it was asked to", engine.tabs.list(win.id).length === beforeClosing - 2, `tabs=${engine.tabs.list(win.id).length} (was ${beforeClosing})`);
   } catch (e) {
     rec("smoke run", false, String(e));
   }

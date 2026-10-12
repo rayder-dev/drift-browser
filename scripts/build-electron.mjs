@@ -11,6 +11,8 @@ const common = {
   // The project is "type": "module", so CommonJS output must be .cjs.
   outExtension: { ".js": ".cjs" },
   sourcemap: true,
+  // Scripts that run inside pages are kept as .inject.js files and bundled as text.
+  loader: { ".inject.js": "text" },
   logLevel: "info",
 };
 

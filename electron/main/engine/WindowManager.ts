@@ -28,8 +28,17 @@ export class DriftWindow {
   private forceClose = false;
   private visible = false;
 
+  /** A private window: every tab opened in it is private. */
+  incognito = false;
+  /** For a window opened from a link: the page its first tab opens. */
+  startUrl: string | null = null;
+
   /** `label` is what the UI calls this window: "main" for the first, "win-N" for the rest. */
-  constructor(readonly label: string, chrome: WebContentsView, opts: { title: string; width: number; height: number }) {
+  constructor(
+    readonly label: string,
+    chrome: WebContentsView,
+    opts: { title: string; width: number; height: number; x?: number; y?: number },
+  ) {
     this.chrome = chrome;
     // Hidden until the UI says it has drawn itself (`chrome_ready`), so there is no blank flash.
     // No system frame: the UI draws its own title bar and window buttons. The background shows
@@ -38,6 +47,7 @@ export class DriftWindow {
       title: opts.title,
       width: opts.width,
       height: opts.height,
+      ...(opts.x !== undefined && opts.y !== undefined ? { x: opts.x, y: opts.y } : {}),
       show: false,
       frame: false,
       backgroundColor: "#16171b",
