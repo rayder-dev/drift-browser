@@ -26,6 +26,8 @@ interface TabRecord {
   internal: boolean;
   /** True while the blank page is loaded and the page scripts are being installed: nothing to report yet. */
   settling: boolean;
+  /** Put to sleep: the page is gone to free memory, the tab (address, title) stays; `view` is then a dead one. */
+  suspended: boolean;
 }
 
 export type TabManagerEvents = {
@@ -46,6 +48,9 @@ export type TabManagerEvents = {
   pageFocused: [string];
   /** Back/forward availability changed. */
   navState: [string, string, { back: boolean; forward: boolean }];
+  /** A tab's page was put to sleep / brought back. */
+  suspended: [string, string];
+  resumed: [string, string];
 };
 
 export interface CreateTabOptions {
@@ -115,13 +120,65 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
 
   /** The tab a webContents belongs to, if it is one of ours. */
   tabOf(wc: WebContents): { id: string; windowId: string } | undefined {
-    for (const t of this.tabs.values()) if (t.view.webContents === wc) return { id: t.info.id, windowId: t.windowId };
+    for (const t of this.tabs.values()) if (!t.suspended && t.view.webContents === wc) return { id: t.info.id, windowId: t.windowId };
     return undefined;
   }
 
-  /** For the extension adapter and the task manager only. */
+  /** For the extension adapter and the task manager only. A sleeping tab has no page. */
   webContentsOf(id: string): WebContents | undefined {
-    return this.tabs.get(id)?.view.webContents;
+    const rec = this.tabs.get(id);
+    return rec && !rec.suspended ? rec.view.webContents : undefined;
+  }
+
+  isSuspended(id: string): boolean {
+    return this.tabs.get(id)?.suspended === true;
+  }
+
+  /** Every tab in every window, in creation order. */
+  all(): TabInfo[] {
+    return [...this.tabs.values()].map((t) => t.info);
+  }
+
+  /**
+   * Puts a tab to sleep: its page is destroyed to free the memory, the tab stays in the strip.
+   * The tab on screen is never put to sleep. Returns whether it was.
+   */
+  suspend(id: string): boolean {
+    const rec = this.tabs.get(id);
+    if (!rec || rec.suspended || rec.settling || this.active.get(rec.windowId) === id) return false;
+    this.windows.get(rec.windowId)?.release(rec.view);
+    rec.suspended = true;
+    rec.view.webContents.close();
+    this.emit("suspended", id, rec.windowId);
+    return true;
+  }
+
+  /** Brings a sleeping tab's page back at its last address. It stays out of sight until the tab is activated. */
+  resume(id: string): void {
+    const rec = this.tabs.get(id);
+    if (!rec || !rec.suspended) return;
+    const win = this.windows.get(rec.windowId);
+    if (!win) return;
+    const title = rec.info.title;
+    rec.suspended = false;
+    this.build(win, rec.info.url, rec.info.incognito, rec);
+    rec.info.title = title;
+    this.emit("updated", rec.info, rec.windowId);
+    this.emit("resumed", id, rec.windowId);
+  }
+
+  /** A tab that starts asleep (a restored session): it only gets a page when the person goes to it. */
+  createSuspended(opts: { windowId: string; url: string; title: string; incognito?: boolean }): TabInfo {
+    const win = this.windows.get(opts.windowId);
+    if (!win) throw new Error("no such window");
+    const incognito = !!opts.incognito || win.incognito;
+    const key = incognito ? (win.privateKey ??= this.sessions.newPrivateKey()) : ({ kind: "regular" } as SessionKey);
+    const view = new WebContentsView({ webPreferences: { session: this.sessions.get(key), sandbox: true, contextIsolation: true } });
+    view.webContents.close();
+    const rec: TabRecord = { info: { id: randomUUID(), url: opts.url, title: opts.title, incognito }, windowId: win.id, view, internal: false, settling: false, suspended: true };
+    this.tabs.set(rec.info.id, rec);
+    this.emit("suspended", rec.info.id, win.id);
+    return rec.info;
   }
 
   create(opts: CreateTabOptions): TabInfo {
@@ -141,6 +198,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     if (!rec) return;
     const win = this.windows.get(rec.windowId);
     if (!win) return;
+    if (rec.suspended) this.resume(id);
     win.show(rec.view);
     rec.view.webContents.focus();
     this.active.set(win.id, id);
@@ -153,7 +211,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     if (!rec) return;
     const win = this.windows.get(rec.windowId);
     const wasActive = this.active.get(rec.windowId) === id;
-    win?.release(rec.view);
+    if (!rec.suspended) win?.release(rec.view);
     this.tabs.delete(id);
     // A private tab leaves no trace to reopen; a browser page or blank tab is not worth reopening.
     if (!rec.info.incognito && isWebContent(rec.info.url)) {
@@ -162,7 +220,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       if (stack.length > 25) stack.shift();
       this.closedTabs.set(rec.windowId, stack);
     }
-    rec.view.webContents.close();
+    if (!rec.suspended) rec.view.webContents.close();
     this.emit("closed", id, rec.windowId);
     if (wasActive) {
       this.active.delete(rec.windowId);
@@ -177,6 +235,13 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     if (!rec) return;
     const internalTarget = resolveInternalPage(url);
     if (!internalTarget && !isAllowedTabUrl(url)) throw new Error("navigation to this address is not allowed");
+    if (rec.suspended) {
+      // A sleeping tab has no page to load into: wake it at the new address.
+      rec.info.url = url;
+      this.resume(id);
+      if (this.active.get(rec.windowId) === id) this.activate(id);
+      return;
+    }
     if (!!internalTarget !== rec.internal) {
       this.swapView(rec, url);
       return;
@@ -186,19 +251,22 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
 
   /** Hides or shows a tab's page without closing it (for the moments the UI needs the space under it). */
   setVisible(id: string, visible: boolean): void {
-    this.tabs.get(id)?.view.setVisible(visible);
+    const rec = this.tabs.get(id);
+    if (rec && !rec.suspended) rec.view.setVisible(visible);
   }
 
   goBack(id: string): void {
-    this.tabs.get(id)?.view.webContents.navigationHistory.goBack();
+    this.webContentsOf(id)?.navigationHistory.goBack();
   }
 
   goForward(id: string): void {
-    this.tabs.get(id)?.view.webContents.navigationHistory.goForward();
+    this.webContentsOf(id)?.navigationHistory.goForward();
   }
 
   reload(id: string): void {
-    this.tabs.get(id)?.view.webContents.reload();
+    // Reloading a sleeping tab is waking it.
+    if (this.isSuspended(id)) return this.resume(id);
+    this.webContentsOf(id)?.reload();
   }
 
   /** Moves a tab to another window (tab tear-off, merge). */
@@ -208,7 +276,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
     if (!rec || !to || rec.windowId === windowId) return;
     const from = this.windows.get(rec.windowId);
     const wasActive = this.active.get(rec.windowId) === id;
-    from?.release(rec.view);
+    if (!rec.suspended) from?.release(rec.view);
     if (wasActive) this.active.delete(rec.windowId);
     rec.windowId = windowId;
     this.activate(id);
@@ -246,7 +314,7 @@ export class TabManager extends EventEmitter<TabManagerEvents> {
       rec.info.title = "";
       rec.settling = false;
     } else {
-      rec = { info: { id: randomUUID(), url: address, title: "", incognito }, windowId: win.id, view, internal, settling: false };
+      rec = { info: { id: randomUUID(), url: address, title: "", incognito }, windowId: win.id, view, internal, settling: false, suspended: false };
     }
     if (internal) {
       this.registerUi(wc);

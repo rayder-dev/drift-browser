@@ -70,6 +70,8 @@ export class BrowserEngine {
     this.tabs.on("loading", (id, w, loading) => to(w, "tab-loading", { id, loading }));
     this.tabs.on("favicon", (id, w, url) => to(w, "tab-favicon", { id, url }));
     this.tabs.on("navState", (id, w, s) => to(w, "tab-nav-state", { id, ...s }));
+    this.tabs.on("suspended", (id, w) => to(w, "tab-suspended", { id }));
+    this.tabs.on("resumed", (id, w) => to(w, "tab-resumed", { id }));
   }
 
   /** Marks a webContents as one of the browser's own UI pages (allowed to call commands). */

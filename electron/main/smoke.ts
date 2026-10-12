@@ -624,6 +624,41 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       rec("clear_adblock_stats empties the counters", Number(await call("get_blocked_count")) === 0 && ((await call("get_adblock_site_stats")) as unknown[]).length === 0);
       await call("close_tab", { id: adTab.id });
 
+      // Putting a tab to sleep and waking it: the page goes, the tab stays, scroll position comes back.
+      const sleeper = (await call("create_tab", { url: srv.url("tall.html") })) as TabInfo;
+      await sleep(2000);
+      await engine.tabs.webContentsOf(sleeper.id)!.executeJavaScript("window.scrollTo(0, 700)");
+      await sleep(300);
+      await rejects("the tab on screen cannot be put to sleep", call("suspend_tab", { id: sleeper.id }));
+      const other = (await call("create_tab", { url: srv.url("perm.html") })) as TabInfo;
+      await sleep(1500);
+      await call("suspend_tab", { id: sleeper.id });
+      rec("a background tab goes to sleep: no page, still in the strip", engine.tabs.isSuspended(sleeper.id) && !engine.tabs.webContentsOf(sleeper.id) && !!engine.tabs.get(sleeper.id));
+      await call("resume_tab", { id: sleeper.id });
+      rec("resume_tab brings the page back", !engine.tabs.isSuspended(sleeper.id) && !!engine.tabs.webContentsOf(sleeper.id));
+      await sleep(2500);
+      await call("suspend_tab", { id: sleeper.id });
+      engine.tabs.activate(sleeper.id);
+      await sleep(3000);
+      const restoredY = Number(await engine.tabs.webContentsOf(sleeper.id)!.executeJavaScript("window.scrollY"));
+      rec("going to a sleeping tab wakes it at its old address and scroll position", engine.tabs.webContentsOf(sleeper.id)!.getURL().endsWith("tall.html") && Math.abs(restoredY - 700) < 5, String(restoredY));
+      const born = (await call("create_suspended_tab", { url: srv.url("perm.html"), title: "later", incognito: false })) as TabInfo;
+      rec("a tab can be created asleep", engine.tabs.isSuspended(born.id) && born.title === "later");
+      await call("close_tab", { id: born.id });
+      await call("close_tab", { id: other.id });
+      await call("close_tab", { id: sleeper.id });
+      // Speed and volume of a tab's media are remembered per tab.
+      const mtab = (await call("create_tab", { url: srv.url("perm.html") })) as TabInfo;
+      await sleep(1500);
+      await call("set_tab_volume", { id: mtab.id, volume: 0.4 });
+      await call("set_tab_playback_rate", { id: mtab.id, rate: 1.5 });
+      const ms = (await call("get_tab_media_settings", { id: mtab.id })) as { rate: number | null; volume: number | null };
+      rec("a tab's chosen speed and volume are kept", ms.rate === 1.5 && ms.volume === 0.4, JSON.stringify(ms));
+      await call("set_tab_volume", { id: mtab.id, volume: null });
+      await call("set_tab_playback_rate", { id: mtab.id, rate: null });
+      rec("giving them back to the page clears the entry", ((await call("get_tab_media_settings", { id: mtab.id })) as { rate: unknown; volume: unknown }).rate === null);
+      await call("close_tab", { id: mtab.id });
+
       // Screenshots of a tall page: one picture, and the page in screen-high tiles.
       const tall = (await call("create_tab", { url: srv.url("tall.html") })) as TabInfo;
       await sleep(2500);

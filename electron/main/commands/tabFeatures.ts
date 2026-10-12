@@ -8,6 +8,8 @@ const ZOOM_MAX = 5;
 /** One step of the mouse wheel with Ctrl held. */
 const WHEEL_ZOOM_STEP = 0.1;
 const THUMBNAIL_WIDTH = 320;
+/** The largest state a sleeping tab keeps: scroll position and form values are kilobytes. */
+const MAX_SNAPSHOT_BYTES = 512 * 1024;
 
 /** Per-tab facts that more than one feature needs: what the person set, and what the page reported. */
 export class TabFlags {
@@ -19,8 +21,11 @@ export class TabFlags {
   readonly dirty = new Set<string>();
   /** What a page saved of itself just before its tab was put to sleep, to be put back on waking. */
   readonly snapshots = new Map<string, string>();
+  /** Tabs being put to sleep that are waiting for their page to hand over its state; only then is a snapshot accepted. */
+  readonly snapshotWaiters = new Map<string, () => void>();
 
   forget(id: string): void {
+    this.snapshotWaiters.delete(id);
     this.snapshots.delete(id);
     this.pinned.delete(id);
     this.muted.delete(id);
@@ -118,8 +123,14 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
     flags.audio.set(ctx.tabId, { playing, everPlayed });
     engine.broadcast("tab-audio-changed", { id: ctx.tabId, playing, everPlayed });
   });
-  engine.scripts.handle("save_tab_snapshot", (ctx, args) => {
-    if (typeof args.data === "string" && args.data.length < 5_000_000) flags.snapshots.set(ctx.tabId, args.data);
+  // Accepted only from the top page and only while the browser itself asked for it: any frame of a
+  // page can call this, and a state it forged would later be written into the page's form fields.
+  engine.scripts.handle("save_tab_snapshot", (ctx, args, from) => {
+    const waiter = flags.snapshotWaiters.get(ctx.tabId);
+    if (!waiter || !from.isTop) return;
+    if (typeof args.data === "string" && args.data.length <= MAX_SNAPSHOT_BYTES) flags.snapshots.set(ctx.tabId, args.data);
+    else flags.snapshots.delete(ctx.tabId);
+    waiter();
   });
   engine.scripts.handle("report_tab_dirty", (ctx, args) => void (args.dirty === true ? flags.dirty.add(ctx.tabId) : flags.dirty.delete(ctx.tabId)));
 
