@@ -66,6 +66,14 @@ export function safeFileName(name: string): string {
   return base === "" || base === "." || base === ".." ? "download" : base.slice(0, 200);
 }
 
+/** What a stopped download leaves behind that nobody can resume once its record is gone. */
+export function discardPartialFiles(entries: readonly { state: string; path: string }[]): void {
+  for (const e of entries) {
+    if (e.state !== "paused" && e.state !== "interrupted" && e.state !== "failed") continue;
+    for (const p of [e.path, `${e.path}.crdownload`]) fs.rmSync(p, { force: true });
+  }
+}
+
 /** Marks a file as coming from the internet (Windows "Mark of the Web"), so SmartScreen checks it. */
 export function markAsDownloaded(dest: string, sourceUrl: string): void {
   if (process.platform !== "win32") return;

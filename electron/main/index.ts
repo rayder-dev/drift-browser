@@ -9,6 +9,8 @@ import { HiddenLock } from "./bookmarks/lock";
 import { BookmarksStore } from "./bookmarks/storage";
 import { registerBookmarkCommands } from "./commands/bookmarks";
 import { INJECTED } from "./injected";
+import { discardPartialFiles } from "./downloads/safety";
+import { registerSiteDataCommands } from "./commands/siteData";
 import { PageDialogs } from "./dialogs/pageDialogs";
 import { registerPageDialogCommands } from "./commands/pageDialogs";
 import { installContextMenu } from "./menus/contextMenu";
@@ -106,6 +108,7 @@ if (!app.requestSingleInstanceLock()) {
     engine.tabs.on("closed", (id) => permissions.releaseForTab(id));
     app.on("before-quit", () => permissions.releaseAll());
     registerPermissionCommands(engine, permissionStore, permissions);
+    registerSiteDataCommands(engine, history, downloadsStore, { clearIndex: () => undefined }, discardPartialFiles);
     installContextMenu(engine, settings);
     const pageDialogs = new PageDialogs(engine);
     pageDialogs.install();

@@ -1,8 +1,7 @@
 import { BaseWindow, dialog, shell } from "electron";
-import fs from "node:fs";
 import type { DownloadManager } from "../downloads/manager";
-import { riskOf } from "../downloads/safety";
-import type { DownloadEntry, DownloadState, DownloadsStore } from "../downloads/storage";
+import { discardPartialFiles, riskOf } from "../downloads/safety";
+import type { DownloadEntry, DownloadsStore } from "../downloads/storage";
 import type { BrowserEngine } from "../engine/BrowserEngine";
 import { noArgs, record, str } from "../ipc/validate";
 import type { SettingsStore } from "../settings/settings";
@@ -18,13 +17,7 @@ export function registerDownloadCommands(
   const id64 = (raw: unknown) => ({ id: str(record(raw).id, 64) });
   const changed = () => engine.broadcast("downloads-changed", null);
 
-  /** What a stopped download leaves behind that nobody can resume once its record is gone. */
-  const discardPartials = (entries: DownloadEntry[]) => {
-    const stopped: DownloadState[] = ["paused", "interrupted", "failed"];
-    for (const e of entries.filter((x) => stopped.includes(x.state))) {
-      for (const p of [e.path, `${e.path}.crdownload`]) fs.rmSync(p, { force: true });
-    }
-  };
+  const discardPartials = (entries: DownloadEntry[]) => discardPartialFiles(entries);
 
   engine.commands.register("get_downloads", {
     allow: everywhere,

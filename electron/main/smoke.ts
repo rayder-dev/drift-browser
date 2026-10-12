@@ -432,6 +432,33 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("save_window_geometry stores where the window is", !!geo && geo.width > 100);
     await call("set_tab_pinned", { id: tab.id, pinned: false });
 
+    // Cookies and "Clear browsing data".
+    {
+      type Ck = { name: string; value: string; domain: string; path: string; expires: number | null; secure: boolean; httpOnly: boolean };
+      const base = { path: "/", expires: null, secure: false, httpOnly: false };
+      await call("save_site_cookie", { domain: "cookie-test.example", name: "session", value: "s1", ...base });
+      await call("save_site_cookie", { domain: "cookie-test.example", name: "kept", value: "k1", ...base, expires: Math.floor(Date.now() / 1000) + 86400, httpOnly: true });
+      await call("save_site_cookie", { domain: "other-test.example", name: "o", value: "1", ...base });
+      const list = (await call("list_site_cookies", { host: "cookie-test.example" })) as Ck[];
+      rec("a saved cookie is listed with its flags", list.length === 2 && list[0].name === "kept" && list[0].httpOnly === true && list[0].expires !== null && list[1].expires === null, JSON.stringify(list.map((c) => c.name)));
+      const sites = (await call("list_site_data")) as { host: string; cookies: number; persistent: number }[];
+      const row = sites.find((s) => s.host === "cookie-test.example");
+      rec("list_site_data counts a site's cookies and the persistent ones", row?.cookies === 2 && row?.persistent === 1, JSON.stringify(row));
+      rec("deleting one cookie says so", (await call("delete_site_cookie", { host: "cookie-test.example", name: "session", path: "/" })) === true && ((await call("list_site_cookies", { host: "cookie-test.example" })) as Ck[]).length === 1);
+      rec("deleting a cookie that is not there says false", (await call("delete_site_cookie", { host: "cookie-test.example", name: "nope", path: "/" })) === false);
+      rec("clear_site_cookies reports how many it removed", (await call("clear_site_cookies", { host: "cookie-test.example", withParents: false })) === 1);
+      rec("another site's cookies are left alone", ((await call("list_site_cookies", { host: "other-test.example" })) as Ck[]).length === 1);
+      await rejects("a cookie needs a name", call("save_site_cookie", { domain: "x.example", name: "  ", value: "v", ...base }));
+      await rejects("a cookie needs a domain", call("save_site_cookie", { domain: " ", name: "n", value: "v", ...base }));
+      await rejects("clear_browsing_data refuses an unknown kind", call("clear_browsing_data", { kinds: ["everything"], range: "all" }));
+      await rejects("clear_browsing_data refuses an unknown range", call("clear_browsing_data", { kinds: ["cache"], range: "forever" }));
+      await call("clear_browsing_data", { kinds: ["cookies"], range: "all" });
+      rec("clearing all cookies empties the cookie store", ((await call("list_site_data")) as unknown[]).length === 0);
+      await call("clear_browsing_data", { kinds: [], range: "all" });
+      await call("clear_browsing_data", { kinds: ["cache", "site-data"], range: "hour" });
+      rec("clearing cache and site data for the last hour runs without error", true);
+    }
+
     // Site permissions: asked, answered, remembered, and never remembered for a private tab.
     {
       const srv = await startFixtureServer(10);
@@ -569,6 +596,16 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     const sd = new Set(((await call("get_suggestions", { query: "example", tabId: null })) as Sg).history.map((h) => h.url));
     rec("a page shows once in suggestions however often it was visited", sd.size === ((await call("get_suggestions", { query: "example", tabId: null })) as Sg).history.length);
     await call("remove_bookmark", { url: "https://suggest.test/page" });
+
+    // "Clear browsing data" for history: a range keeps older visits, everything empties it.
+    {
+      const before = ((await call("get_history")) as unknown[]).length;
+      await call("clear_browsing_data", { kinds: ["history"], range: "hour" });
+      const afterHour = ((await call("get_history")) as unknown[]).length;
+      rec("clearing the last hour of history removes the recent visits", before > 0 && afterHour < before, `${before} -> ${afterHour}`);
+      await call("clear_browsing_data", { kinds: ["history"], range: "all" });
+      rec("clearing all history empties it", ((await call("get_history")) as unknown[]).length === 0);
+    }
 
     const beforeClosing = engine.tabs.list(win.id).length;
     await call("close_tab", { id: priv.id });
