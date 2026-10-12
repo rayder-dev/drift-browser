@@ -1,9 +1,162 @@
 import { app } from "electron";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
 import type { TabInfo } from "../shared/ipc";
 import type { BrowserEngine } from "./engine/BrowserEngine";
 import type { DriftWindow } from "./engine/WindowManager";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Deterministic content so a downloaded file can be checked byte for byte. */
+const fixtureBytes = (size: number) => Buffer.from(Array.from({ length: size }, (_, i) => (i * 31 + 7) & 255));
+const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+
+interface Fixture {
+  url: (name: string) => string;
+  close: () => void;
+}
+
+/** A tiny HTTP server: /fast.bin, /slow.bin (Range, throttled), /setup.exe, /fake.zip (HTML pretending to be a file). */
+function startFixtureServer(size: number): Promise<Fixture> {
+  const body = fixtureBytes(size);
+  const server = http.createServer((req, res) => {
+    const name = (req.url ?? "").split("?")[0].slice(1);
+    if (name === "setup.exe") {
+      res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": 4 });
+      return void res.end("MZ\0\0");
+    }
+    if (name === "fake.zip") {
+      const html = "<html><body>please log in</body></html>";
+      res.writeHead(200, { "Content-Type": "text/html", "Content-Disposition": 'attachment; filename="fake.zip"', "Content-Length": html.length });
+      return void res.end(html);
+    }
+    if (name !== "fast.bin" && name !== "slow.bin") {
+      res.writeHead(404);
+      return void res.end();
+    }
+    const range = /^bytes=(\d+)-/.exec(req.headers.range ?? "");
+    const start = range ? Number(range[1]) : 0;
+    const headers: http.OutgoingHttpHeaders = {
+      "Content-Type": "application/octet-stream",
+      "Accept-Ranges": "bytes",
+      "Content-Length": size - start,
+      "Content-Disposition": 'attachment; filename="' + name + '"',
+      ETag: '"fixture"',
+    };
+    if (range) headers["Content-Range"] = `bytes ${start}-${size - 1}/${size}`;
+    res.writeHead(range ? 206 : 200, headers);
+    const chunk = name === "slow.bin" ? 32 * 1024 : size;
+    let at = start;
+    let dead = false;
+    res.on("close", () => (dead = true));
+    const pump = () => {
+      if (dead || at >= size) return void res.end();
+      res.write(body.subarray(at, Math.min(size, at + chunk)));
+      at += chunk;
+      setTimeout(pump, name === "slow.bin" ? 40 : 0);
+    };
+    pump();
+  });
+  return new Promise((resolve) =>
+    server.listen(0, "127.0.0.1", () => {
+      const port = (server.address() as { port: number }).port;
+      resolve({ url: (n) => `http://127.0.0.1:${port}/${n}`, close: () => server.close() });
+    }),
+  );
+}
+
+type DlRow = { id: string; filename: string; path: string; state: string; receivedBytes: number; totalBytes: number | null; risk: string | null; error: string | null };
+
+async function downloadChecks(ctx: {
+  engine: BrowserEngine;
+  call: (cmd: string, args?: unknown) => Promise<unknown>;
+  rec: (name: string, ok: boolean, detail?: string) => void;
+  rejects: (name: string, p: Promise<unknown>) => Promise<void>;
+  tabWc: Electron.WebContents;
+  events: () => Promise<{ event: string; payload: Record<string, unknown> }[]>;
+}): Promise<void> {
+  const { call, rec, rejects, tabWc } = ctx;
+  const size = 1_500_000;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "drift-dl-"));
+  const server = await startFixtureServer(size);
+  const list = () => call("get_downloads") as Promise<DlRow[]>;
+  const find = async (name: string) => (await list()).find((d) => d.filename === name || d.filename.startsWith(name));
+  const until = async (test: () => Promise<boolean>, ms = 15000) => {
+    for (let t = 0; t < ms; t += 100) {
+      if (await test()) return true;
+      await sleep(100);
+    }
+    return false;
+  };
+  try {
+    await call("update_settings", { patch: { downloadDir: dir, warnRiskyDownloads: true } });
+
+    tabWc.downloadURL(server.url("fast.bin"));
+    const fastDone = await until(async () => (await find("fast.bin"))?.state === "completed");
+    const fast = await find("fast.bin");
+    rec("a direct download completes", fastDone && !!fast);
+    rec("the downloaded bytes are exactly the server's", !!fast && sha(fs.readFileSync(fast.path)) === sha(fixtureBytes(size)));
+    rec("size is recorded", fast?.receivedBytes === size && fast?.totalBytes === size, `${fast?.receivedBytes}/${fast?.totalBytes}`);
+    rec("a plain-http download is flagged insecure", fast?.risk === "insecure", String(fast?.risk));
+
+    tabWc.downloadURL(server.url("fast.bin"));
+    await until(async () => (await list()).filter((d) => d.state === "completed").length >= 2);
+    rec("a second file of the same name is numbered, not overwritten", fs.existsSync(path.join(dir, "fast (1).bin")));
+
+    // Pause and resume.
+    tabWc.downloadURL(server.url("slow.bin"));
+    await until(async () => ((await find("slow.bin"))?.receivedBytes ?? 0) > 100_000);
+    const slow = (await find("slow.bin"))!;
+    await call("pause_download", { id: slow.id });
+    await sleep(300);
+    const atPause = (await find("slow.bin"))!;
+    await sleep(700);
+    const later = (await find("slow.bin"))!;
+    rec("pause stops the transfer", atPause.state === "paused" && later.receivedBytes === atPause.receivedBytes && later.receivedBytes < size, `${atPause.state} ${atPause.receivedBytes} -> ${later.receivedBytes}`);
+    await call("resume_download", { id: slow.id });
+    const slowDone = await until(async () => (await find("slow.bin"))?.state === "completed", 30000);
+    const finished = (await find("slow.bin"))!;
+    rec("resume carries on and completes", slowDone);
+    rec("a paused-and-resumed file is byte-identical", slowDone && sha(fs.readFileSync(finished.path)) === sha(fixtureBytes(size)));
+
+    // Progress events reached the page.
+    const evs = await ctx.events();
+    rec("download-progress events reach the UI", evs.some((e) => e.event === "download-progress" && typeof e.payload.receivedBytes === "number"));
+    rec("downloads-changed events reach the UI", evs.some((e) => e.event === "downloads-changed"));
+
+    // Cancel.
+    tabWc.downloadURL(server.url("slow.bin"));
+    await until(async () => (await list()).some((d) => d.state === "inProgress" && d.receivedBytes > 0));
+    const running = (await list()).find((d) => d.state === "inProgress")!;
+    await call("cancel_download", { id: running.id });
+    rec("cancel ends a running download as cancelled", await until(async () => (await list()).find((d) => d.id === running.id)?.state === "cancelled"));
+
+    // Risky and fake files.
+    tabWc.downloadURL(server.url("setup.exe"));
+    await until(async () => (await find("setup.exe"))?.state === "completed");
+    rec("a program download is flagged as a program", (await find("setup.exe"))?.risk === "program");
+    tabWc.downloadURL(server.url("fake.zip"));
+    const fake = await until(async () => (await find("fake.zip"))?.state === "failed");
+    rec("an HTML page posing as a file fails as html_response and is deleted", fake && (await find("fake.zip"))?.error === "html_response" && !fs.existsSync(path.join(dir, "fake.zip")));
+
+    // Housekeeping.
+    const target = (await find("setup.exe"))!;
+    await rejects("revealing a path that was not downloaded is refused", call("show_download_in_folder", { path: path.join(dir, "..", "x") }));
+    await call("remove_download", { id: target.id });
+    rec("remove_download takes the entry out", !(await list()).some((d) => d.id === target.id));
+    await call("clear_downloads");
+    rec("clear_downloads empties the list", (await list()).length === 0);
+  } catch (e) {
+    rec("download checks", false, String(e));
+  } finally {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+    await call("update_settings", { patch: { downloadDir: "" } });
+  }
+}
 
 /** Phase 2 smoke test: the security rules and the tab engine, end to end. Run with DRIFT_SMOKE=1. */
 export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise<void> {
@@ -112,6 +265,9 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     await call("reset_hidden_bookmarks");
     rec("reset removes the hidden items and the password", ((await call("get_bookmarks")) as Bm[]).length === 0 && JSON.stringify(await call("get_hidden_lock_status")) === '{"enabled":false,"unlocked":true}');
     await rejects("a folder needs a name", call("create_bookmark_folder", { name: "  ", hidden: false }));
+
+    // Downloads, against a local server that supports Range and can be slow enough to pause.
+    await downloadChecks({ engine, call, rec, rejects, tabWc: wc, events: () => chrome.executeJavaScript("window.__ev") as Promise<Ev[]> });
 
     // Navigation events and history. Tabs visited example.com (regular and private) and example.org.
     type Ev = { event: string; payload: Record<string, unknown> };
