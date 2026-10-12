@@ -1,5 +1,6 @@
-import { app, clipboard, type WebContents } from "electron";
+import { clipboard, type WebContents } from "electron";
 import type { BrowserEngine } from "../engine/BrowserEngine";
+import { processSampler } from "../engine/ProcessSampler";
 import { bool, noArgs, record, str } from "../ipc/validate";
 import type { SettingsStore } from "../settings/settings";
 
@@ -401,8 +402,8 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
     allow: from,
     validate: noArgs,
     handler: () => {
-      const metrics = new Map(app.getAppMetrics().map((m) => [m.pid, m.memory.workingSetSize * 1024]));
-      const rows: { id: string; bytes: number; shared: boolean }[] = [];
+      const metrics = new Map(processSampler.sample().map((m) => [m.pid, m]));
+      const rows: { id: string; bytes: number; shared: boolean; cpuPercent: number | null }[] = [];
       const users = new Map<number, number>();
       const tabs = engine.windows.all().flatMap((w) => engine.tabs.list(w.id));
       for (const t of tabs) {
@@ -411,7 +412,8 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
       }
       for (const t of tabs) {
         const pid = engine.tabs.webContentsOf(t.id)?.getOSProcessId();
-        if (pid && metrics.has(pid)) rows.push({ id: t.id, bytes: metrics.get(pid)!, shared: (users.get(pid) ?? 0) > 1 });
+        const m = pid ? metrics.get(pid) : undefined;
+        if (pid && m) rows.push({ id: t.id, bytes: m.memoryBytes, shared: (users.get(pid) ?? 0) > 1, cpuPercent: m.cpuPercent });
       }
       return rows;
     },

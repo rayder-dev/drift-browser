@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { BrowserEngine } from "../engine/BrowserEngine";
+import { appIconPath } from "../engine/WindowManager";
 import { LAUNCH_FLAG } from "../launch/launch";
 import { fetchSiteIcon, safeFileName, sameSite, titleFor } from "./icon";
 
@@ -58,7 +59,7 @@ export class SiteApps {
     const session = this.engine.sessions.get({ kind: "regular" });
     const view = new WebContentsView({ webPreferences: { session, contextIsolation: true, nodeIntegration: false, sandbox: true } });
     const wc = view.webContents;
-    const win = new BaseWindow({ width: 1100, height: 760, minWidth: 400, minHeight: 300, title: title?.trim() || titleFor(url), backgroundColor: "#16171b" });
+    const win = new BaseWindow({ width: 1100, height: 760, minWidth: 400, minHeight: 300, title: title?.trim() || titleFor(url), backgroundColor: "#16171b", icon: appIconPath() });
     win.contentView.addChildView(view);
     const fit = () => {
       const { width, height } = win.getContentBounds();

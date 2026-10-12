@@ -7,7 +7,7 @@ import { noArgs, optBool, optStr, record, str } from "../ipc/validate";
  * keeps working unchanged. First slice only; the rest of the 213 commands are
  * ported feature by feature in Phase 3.
  */
-export function registerTabCommands(engine: BrowserEngine): void {
+export function registerTabCommands(engine: BrowserEngine, settings: () => { closeWindowOnLastTab: boolean }): void {
   const windowOf = (sender: WebContents) => {
     const win = engine.windows.ofChrome(sender);
     if (!win) throw new Error("no browser window for this caller");
@@ -35,7 +35,32 @@ export function registerTabCommands(engine: BrowserEngine): void {
       const r = record(raw);
       return { id: str(r.id, 64), next: optStr(r.next, 64) };
     },
-    handler: (a) => engine.tabs.close(a.id, a.next),
+    // The interface decides what to do next from the answer: the tab now in front, how many are left, and
+    // whether the window is going away with its last tab.
+    handler: (a) => {
+      const windowId = engine.tabs.windowIdOf(a.id);
+      const win = windowId ? engine.windows.get(windowId) : undefined;
+      if (!windowId || !win) return { next: null, remaining: 0, closingWindow: false };
+      const before = engine.tabs.list(windowId).map((t) => t.id);
+      const position = before.indexOf(a.id);
+      const wasActive = engine.tabs.activeOf(windowId) === a.id;
+      const left = before.filter((id) => id !== a.id);
+      // The tab beside the closed one, never simply the last: closing the second of four must not jump to the fourth.
+      const neighbour = (a.next && left.includes(a.next) ? a.next : undefined) ?? left[position] ?? left[position - 1] ?? left.at(-1);
+      engine.tabs.close(a.id, neighbour);
+      const remaining = engine.tabs.list(windowId).length;
+      if (remaining === 0) {
+        // A window made by dragging a tab out goes with its last tab; the first has a setting, and stays while others are open (closing it ends the browser).
+        const closing = win.label !== "main" || (settings().closeWindowOnLastTab && engine.windows.all().length <= 1);
+        if (closing) {
+          if (win.label !== "main") win.destroy();
+          else win.base.close();
+        }
+        return { next: null, remaining, closingWindow: closing };
+      }
+      const front = wasActive ? engine.tabs.activeOf(windowId) : undefined;
+      return { next: front ? (engine.tabs.get(front) ?? null) : null, remaining, closingWindow: false };
+    },
   });
 
   engine.commands.register("navigate_to", {

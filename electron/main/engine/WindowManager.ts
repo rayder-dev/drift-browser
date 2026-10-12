@@ -1,7 +1,13 @@
 import { BaseWindow, WebContentsView, type WebContents } from "electron";
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { EVENT_CHANNEL } from "../../shared/ipc";
 import type { SessionKey } from "./SessionManager";
+
+/** The browser's own icon for its windows and its taskbar button (the .ico on Windows, a picture elsewhere). */
+export function appIconPath(): string {
+  return path.join(__dirname, "assets", "icons", process.platform === "win32" ? "drift.ico" : "drift-256.png");
+}
 
 export interface Insets {
   top: number;
@@ -47,6 +53,10 @@ export class DriftWindow {
       title: opts.title,
       width: opts.width,
       height: opts.height,
+      // The two-column menus need about this much; narrower and they would be cut off at the edge.
+      minWidth: 560,
+      minHeight: 400,
+      icon: appIconPath(),
       ...(opts.x !== undefined && opts.y !== undefined ? { x: opts.x, y: opts.y } : {}),
       show: false,
       frame: false,

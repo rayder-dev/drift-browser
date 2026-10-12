@@ -6,6 +6,22 @@ import type { DriftWindow } from "./WindowManager";
 /** What stays open when the page is clicked: a find bar and a permission prompt are answered, not dismissed. */
 const STAYS_OPEN_ON_PAGE_CLICK = new Set(["find", "permission-prompt"]);
 
+const EDGE = 8;
+
+/**
+ * A panel inside the window: one that would run past the right or the bottom edge moves left or up
+ * instead of being cut off, and one wider or taller than the window shrinks to it. The overlay is a view
+ * in the window, not a window of its own, so anything outside the window is simply not shown.
+ */
+export function fitInside(win: DriftWindow, r: { x: number; y: number; width: number; height: number }): { x: number; y: number; width: number; height: number } {
+  const { width: ww, height: wh } = win.base.getContentBounds();
+  const width = Math.max(1, Math.min(r.width, ww - 2 * EDGE));
+  const height = Math.max(1, Math.min(r.height, wh - 2 * EDGE));
+  const x = Math.max(EDGE, Math.min(r.x, ww - width - EDGE));
+  const y = Math.max(EDGE, Math.min(r.y, wh - height - EDGE));
+  return { x, y, width, height };
+}
+
 /**
  * The floating layer over a window's page: one transparent view per window that the UI shows
  * menus, the address suggestions and prompts in, because a page's own view cannot be drawn over.
@@ -42,7 +58,8 @@ export class OverlayManager {
 
   show(win: DriftWindow, kind: string, bounds: { left: number; top: number; width: number; height: number }, payload: unknown): void {
     const view = this.ensure(win);
-    view.setBounds({ x: Math.round(bounds.left), y: Math.round(bounds.top), width: Math.max(1, Math.round(bounds.width)), height: Math.max(1, Math.round(bounds.height)) });
+    const inside = fitInside(win, { x: Math.round(bounds.left), y: Math.round(bounds.top), width: Math.max(1, Math.round(bounds.width)), height: Math.max(1, Math.round(bounds.height)) });
+    view.setBounds(inside);
     view.setVisible(true);
     win.overlayKind = kind;
     win.raiseOverlay();
@@ -61,10 +78,7 @@ export class OverlayManager {
     const height = Math.max(1, Math.round(size.height));
     let x = current.x;
     if (size.growLeft) x = Math.max(8, current.x + current.width - width);
-    let y = Math.round(size.top ?? current.y);
-    const windowHeight = win.base.getContentBounds().height;
-    if (y + height > windowHeight - 8) y = Math.max(8, windowHeight - height - 8);
-    view.setBounds({ x, y, width, height });
+    view.setBounds(fitInside(win, { x, y: Math.round(size.top ?? current.y), width, height }));
   }
 
   hide(win: DriftWindow): void {

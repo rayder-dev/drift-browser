@@ -1,4 +1,4 @@
-import { BaseWindow, app, shell } from "electron";
+﻿import { BaseWindow, app, shell } from "electron";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -231,6 +231,101 @@ export async function runShot(engine: BrowserEngine, win: DriftWindow, outDir: s
   fs.writeFileSync(path.join(outDir, "console.txt"), messages.join("\n"));
   fs.writeFileSync(path.join(outDir, "tabs.json"), JSON.stringify(engine.tabs.list(win.id), null, 2));
   console.log(`SHOT saved to ${outDir}: ${messages.length} console messages, ${engine.tabs.list(win.id).length} tabs`);
+  app.exit(0);
+}
+
+/**
+ * A walk through every page the browser has, with a picture and the console errors of each. Run with
+ * DRIFT_TOUR=<folder>; the folder gets <page>.png, <page>.txt and a summary.
+ */
+export async function runTour(engine: BrowserEngine, win: DriftWindow, outDir: string): Promise<void> {
+  fs.mkdirSync(outDir, { recursive: true });
+  const chrome = win.chrome.webContents;
+  const call = (cmd: string, args?: unknown) => chrome.executeJavaScript(`window.__drift.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args ?? null)})`);
+  const chromeMessages: string[] = [];
+  chrome.on("console-message", (e) => {
+    if (e.level === "error" || e.level === "warning") chromeMessages.push(`${e.level}: ${e.message}`.slice(0, 400));
+  });
+  await sleep(6000);
+  fs.writeFileSync(path.join(outDir, "00-chrome.png"), (await chrome.capturePage()).toPNG());
+  const summary: string[] = [];
+  const pages = ["newtab", "settings", "history", "bookmarks", "downloads", "plugins", "adblock-stats", "permissions", "saved-articles", "hidden", "screenshot"];
+  let n = 1;
+  for (const page of pages) {
+    const tab = (await call("create_tab", { url: `browser://${page}` })) as TabInfo;
+    const wc = engine.tabs.webContentsOf(tab.id)!;
+    const messages: string[] = [];
+    wc.on("console-message", (e) => {
+      if (e.level === "error" || e.level === "warning") messages.push(`${e.level}: ${e.message}`.slice(0, 400));
+    });
+    wc.on("render-process-gone", (_e, d) => messages.push(`GONE ${d.reason}`));
+    wc.reload();
+    await sleep(3500);
+    const name = `${String(n++).padStart(2, "0")}-${page}`;
+    fs.writeFileSync(path.join(outDir, `${name}.png`), (await wc.capturePage()).toPNG());
+    const text = (await wc.executeJavaScript("document.body ? document.body.innerText.slice(0, 600) : ''").catch(() => "")) as string;
+    fs.writeFileSync(path.join(outDir, `${name}.txt`), `${messages.join("\n")}\n---\n${text}`);
+    summary.push(`${page}: ${messages.length} console problems, ${text.trim().length} chars of text`);
+    await call("close_tab", { id: tab.id });
+  }
+  fs.writeFileSync(path.join(outDir, "chrome-console.txt"), chromeMessages.join("\n"));
+  fs.writeFileSync(path.join(outDir, "summary.txt"), summary.join("\n") + `\nchrome: ${chromeMessages.length} console problems\n`);
+  console.log(`TOUR saved to ${outDir}\n${summary.join("\n")}`);
+  app.exit(0);
+}
+
+/**
+ * Clicks every button of the browser's own interface, one after another, over a real web page, and takes
+ * a picture of what opened. Run with DRIFT_CLICKS=<folder>.
+ */
+export async function runClicks(engine: BrowserEngine, win: DriftWindow, outDir: string): Promise<void> {
+  fs.mkdirSync(outDir, { recursive: true });
+  const chrome = win.chrome.webContents;
+  const call = (cmd: string, args?: unknown) => chrome.executeJavaScript(`window.__drift.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args ?? null)})`);
+  const problems: string[] = [];
+  const watch = (wc: Electron.WebContents, who: string) =>
+    wc.on("console-message", (e) => {
+      if (e.level === "error") problems.push(`[${who}] ${e.message}`.slice(0, 400));
+    });
+  watch(chrome, "chrome");
+  await sleep(6000);
+  await call("create_tab", { url: "https://example.com/" });
+  await sleep(5000);
+  const shot = async (name: string) => {
+    fs.writeFileSync(path.join(outDir, `${name}-chrome.png`), (await chrome.capturePage()).toPNG());
+    const ov = win.overlay?.webContents;
+    if (ov && !ov.isDestroyed() && win.overlayKind !== null) fs.writeFileSync(path.join(outDir, `${name}-overlay.png`), (await ov.capturePage()).toPNG());
+  };
+  // Every clickable thing in the chrome, by what it says about itself.
+  const buttons = (await chrome.executeJavaScript(`
+    Array.from(document.querySelectorAll('button, [role=button], a[href]'))
+      .map((el, i) => ({ i, label: (el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || '').trim().slice(0, 50), rect: el.getBoundingClientRect().toJSON() }))
+      .filter((b) => b.rect.width > 0 && b.rect.height > 0)
+  `)) as { i: number; label: string; rect: { x: number; y: number; width: number; height: number } }[];
+  fs.writeFileSync(path.join(outDir, "buttons.json"), JSON.stringify(buttons, null, 2));
+  console.log(`CLICKS: ${buttons.length} buttons found`);
+  let n = 0;
+  // One control per run (DRIFT_CLICK_INDEX): the interface keeps its own picture of the tabs, so every
+  // control is tried from a fresh start, as a person would find it.
+  const wanted = process.env.DRIFT_CLICK_INDEX === undefined ? -1 : Number(process.env.DRIFT_CLICK_INDEX);
+  const tried = buttons.filter((b) => !/^(закрыть|close)/i.test(b.label) && !(b.rect.y < 44 && b.rect.x > 1000));
+  if (wanted < 0) {
+    console.log(`CLICKS: ${tried.length} controls to try: ${tried.map((b, i) => `${i}=${b.label}`).join(" | ")}`);
+  } else if (tried[wanted]) {
+    const b = tried[wanted];
+    const before = problems.length;
+    const x = Math.round(b.rect.x + b.rect.width / 2);
+    const y = Math.round(b.rect.y + b.rect.height / 2);
+    chrome.sendInputEvent({ type: "mouseDown", x, y, button: "left", clickCount: 1 });
+    chrome.sendInputEvent({ type: "mouseUp", x, y, button: "left", clickCount: 1 });
+    await sleep(1500);
+    const name = `${String(wanted).padStart(2, "0")}-${b.label.replace(/[^\p{L}\p{N}]+/gu, "_").slice(0, 24) || "button"}`;
+    await shot(name);
+    n = 1;
+    console.log(`CLICK ${name}: overlay=${win.overlayKind ?? "-"} tabs=${engine.tabs.list(win.id).length} new problems=${problems.length - before}`);
+  }
+  fs.writeFileSync(path.join(outDir, "problems.txt"), problems.join("\n"));
+  console.log(`CLICKS done: ${n} clicked, ${problems.length} console errors`);
   app.exit(0);
 }
 

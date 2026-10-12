@@ -78,6 +78,9 @@ fs.mkdirSync(profileDir, { recursive: true });
 app.setPath("userData", profileDir);
 app.setPath("sessionData", profileDir);
 
+// One identity for the taskbar: the windows group under "Drift" and wear its icon, not the engine's.
+app.setAppUserModelId("com.rayder.drift");
+
 declareAppScheme();
 
 if (!app.requestSingleInstanceLock()) {
@@ -104,7 +107,7 @@ if (!app.requestSingleInstanceLock()) {
         bottom: insightDocks.on(win.id, "bottom"),
       };
     };
-    registerTabCommands(engine);
+    registerTabCommands(engine, () => settings.get());
     registerSettingsCommands(engine, settings);
     registerProfileCommands(engine, profiles);
     registerAppearanceCommands(engine, new ThemesStore(profileDir), profiles);
@@ -233,6 +236,14 @@ if (!app.requestSingleInstanceLock()) {
     if (process.env.DRIFT_SHOT) {
       const { runShot } = await import("./smoke");
       await runShot(engine, win, process.env.DRIFT_SHOT);
+    }
+    if (process.env.DRIFT_CLICKS) {
+      const { runClicks } = await import("./smoke");
+      await runClicks(engine, win, process.env.DRIFT_CLICKS);
+    }
+    if (process.env.DRIFT_TOUR) {
+      const { runTour } = await import("./smoke");
+      await runTour(engine, win, process.env.DRIFT_TOUR);
     }
     if (process.env.DRIFT_SMOKE === "1") {
       const { runSmoke } = await import("./smoke");
