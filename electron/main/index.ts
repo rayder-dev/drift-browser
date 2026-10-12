@@ -9,6 +9,7 @@ import { HiddenLock } from "./bookmarks/lock";
 import { BookmarksStore } from "./bookmarks/storage";
 import { registerBookmarkCommands } from "./commands/bookmarks";
 import { INJECTED } from "./injected";
+import { brandsScript, drivenUserAgent, installRequestPrivacy } from "./privacy/requestPrivacy";
 import { discardPartialFiles } from "./downloads/safety";
 import { registerImportExportCommands } from "./commands/importExport";
 import { registerPageOutputCommands } from "./commands/pageOutput";
@@ -90,6 +91,10 @@ if (!app.requestSingleInstanceLock()) {
     const bookmarkLock = new HiddenLock(profileDir);
     registerBookmarkCommands(engine, { bookmarks, folders: new FoldersStore(profileDir), lock: bookmarkLock });
     registerSuggestionCommands(engine, settings, history, bookmarks, bookmarkLock);
+    // This browser's identity on the wire, and the privacy rules applied to every request.
+    engine.sessions.onSessionCreated((ses) => ses.setUserAgent(drivenUserAgent(ses.getUserAgent())));
+    installRequestPrivacy(engine.requests, () => settings.get());
+    engine.scripts.provide("brands", () => brandsScript(app.getVersion()));
     // Scripts every web page gets before it loads (more are added as their features are ported).
     engine.scripts.provide("find", () => INJECTED.find);
     engine.scripts.provide("suspension", () => INJECTED.suspension);

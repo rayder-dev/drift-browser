@@ -5,6 +5,7 @@ import { registerAppProtocol } from "../app-protocol";
 import { lockUiNavigation } from "../security";
 import { OverlayManager } from "./OverlayManager";
 import { PageScripts } from "./PageScripts";
+import { RequestPipeline } from "./RequestPipeline";
 import { SessionManager } from "./SessionManager";
 import { TabManager } from "./TabManager";
 import { DriftWindow, WindowManager, type Insets } from "./WindowManager";
@@ -41,12 +42,15 @@ export class BrowserEngine {
   readonly commands = new CommandRegistry();
   /** Scripts that run inside every web page a tab loads, and the commands those pages may send back. */
   readonly scripts = new PageScripts();
+  /** The single listener on every session's requests; features add rules to it. */
+  readonly requests = new RequestPipeline();
   readonly tabs: TabManager;
   readonly overlays: OverlayManager;
   private readonly uiContents = new Set<number>();
 
   constructor(private readonly cfg: EngineConfig) {
     this.sessions.onSessionCreated((ses) => registerAppProtocol(ses, cfg.distDir));
+    this.sessions.onSessionCreated((ses) => this.requests.attach(ses));
     this.tabs = new TabManager(this.windows, this.sessions, cfg.uiPreload, (wc) => this.registerUi(wc), this.scripts);
     this.overlays = new OverlayManager(this.sessions, cfg.uiPreload, (wc) => this.registerUi(wc));
     // A click on the page closes the menu or suggestions that are open over it.

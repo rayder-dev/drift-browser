@@ -19,6 +19,8 @@ interface Fixture {
   close: () => void;
 }
 
+const seenHeaders = new Map<string, Record<string, string | string[] | undefined>>();
+
 /** A tiny HTTP server: /fast.bin, /slow.bin (Range, throttled), /setup.exe, /fake.zip (HTML pretending to be a file). */
 function startFixtureServer(size: number): Promise<Fixture> {
   const body = fixtureBytes(size);
@@ -36,6 +38,24 @@ function startFixtureServer(size: number): Promise<Fixture> {
       }
       res.writeHead(401, { "WWW-Authenticate": 'Basic realm="fixture"', "Content-Type": "text/html" });
       return void res.end("<html><body>denied</body></html>");
+    }
+    if (name.startsWith("seen/")) {
+      // Remembers the headers of the last request to each path, to check what the browser sent.
+      seenHeaders.set(name, { ...req.headers });
+      // SameSite=None so the engine itself would send it to another site: only the browser's rule stops it.
+      res.writeHead(200, { "Content-Type": "image/gif", "Access-Control-Allow-Origin": "*", "Set-Cookie": "fixture=1; Path=/; SameSite=None; Secure" });
+      return void res.end(Buffer.from("R0lGODlhAQABAAAAACw=", "base64"));
+    }
+    if (name === "headers.json") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return void res.end(JSON.stringify(Object.fromEntries(seenHeaders)));
+    }
+    if (name === "cross.html") {
+      // Loads a picture from the other name of this same server: a different site to the browser.
+      const host = (req.headers.host ?? "").startsWith("127.0.0.1") ? "localhost" : "127.0.0.1";
+      const port = (req.headers.host ?? "").split(":")[1];
+      res.writeHead(200, { "Content-Type": "text/html", "Set-Cookie": "first=1; Path=/" });
+      return void res.end(`<html><body><img src="http://${host}:${port}/seen/third.gif"><script>fetch("/seen/same.gif")</script></body></html>`);
     }
     if (name === "tall.html") {
       res.writeHead(200, { "Content-Type": "text/html" });
@@ -518,6 +538,45 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       rec("remove_all_permissions_for_origin clears the site", (await call("list_permissions", { origin })) !== undefined && Object.keys((await call("list_permissions", { origin })) as object).length === 0);
       await rejects("an unknown permission kind is refused", call("get_permission", { origin, kind: "telepathy" }));
       await rejects("an unknown value is refused", call("set_permission", { origin, kind: "camera", value: "maybe" }));
+
+      // What the browser puts on the wire: identity, opt-out signals, third-party cookies and referrer.
+      await call("update_settings", { patch: { sendGpc: true, sendDnt: true, blockThirdPartyCookies: true, referrerProtectionEnabled: true, turboMode: false } });
+      const wire = (await call("create_tab", { url: srv.url("cross.html") })) as TabInfo;
+      await sleep(2500);
+      // The first visit stores the cookies; the second is the one whose requests are checked.
+      seenHeaders.clear();
+      await engine.tabs.webContentsOf(wire.id)!.reload();
+      await sleep(2500);
+      const seenRaw = await (await fetch(srv.url("headers.json"))).json() as Record<string, Record<string, string>>;
+      const third = seenRaw["seen/third.gif"] ?? {};
+      const same = seenRaw["seen/same.gif"] ?? {};
+      rec("the user agent says Drift and no longer says Electron", /Drift\/\d/.test(third["user-agent"] ?? "") && !/Electron\//.test(third["user-agent"] ?? ""), third["user-agent"]);
+      rec("the opt-out signals are sent (Sec-GPC and DNT)", third["sec-gpc"] === "1" && third["dnt"] === "1" && same["sec-gpc"] === "1");
+      rec("a request to another site carries no cookie", third["cookie"] === undefined, String(third["cookie"]));
+      rec("a request to the page's own site keeps its cookie", String(same["cookie"] ?? "").includes("first=1"), String(same["cookie"]));
+      rec("a request to another site gets the origin as referrer, not the page address", third["referer"] === origin + "/" || third["referer"] === origin, String(third["referer"]));
+      rec("the same-site request keeps the full referrer", String(same["referer"] ?? "").endsWith("/cross.html"), String(same["referer"]));
+      await call("update_settings", { patch: { blockThirdPartyCookies: false } });
+      seenHeaders.clear();
+      await engine.tabs.webContentsOf(wire.id)!.reload();
+      await sleep(2000);
+      const seen2 = await (await fetch(srv.url("headers.json"))).json() as Record<string, Record<string, string>>;
+      rec("with the setting off, third-party requests carry their cookie again", String(seen2["seen/third.gif"]?.["cookie"] ?? "").includes("fixture=1"), String(seen2["seen/third.gif"]?.["cookie"]));
+      await call("update_settings", { patch: { blockThirdPartyCookies: true } });
+      // Turbo mode: no pictures.
+      await call("update_settings", { patch: { turboMode: true } });
+      seenHeaders.clear();
+      await engine.tabs.webContentsOf(wire.id)!.reload();
+      await sleep(2000);
+      const seen3 = await (await fetch(srv.url("headers.json"))).json() as Record<string, unknown>;
+      rec("turbo mode loads no pictures", !("seen/third.gif" in seen3));
+      await call("update_settings", { patch: { turboMode: false } });
+      // Tracking parameters are cut from an address that is opened.
+      await call("update_settings", { patch: { stripTrackingParams: true } });
+      await engine.tabs.navigate(wire.id, srv.url("tall.html") + "?utm_source=x&keep=1&fbclid=y");
+      await sleep(2000);
+      rec("tracking parameters are cut from the address that opens", engine.tabs.webContentsOf(wire.id)!.getURL().endsWith("tall.html?keep=1"), engine.tabs.webContentsOf(wire.id)!.getURL());
+      await call("close_tab", { id: wire.id });
 
       // Screenshots of a tall page: one picture, and the page in screen-high tiles.
       const tall = (await call("create_tab", { url: srv.url("tall.html") })) as TabInfo;
