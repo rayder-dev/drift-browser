@@ -1,3 +1,4 @@
+import { app } from "electron";
 import type { BrowserEngine } from "../engine/BrowserEngine";
 import { noArgs, record, str } from "../ipc/validate";
 import type { SessionStore, WorkspaceGroup, WorkspaceTab } from "../workspaces/session";
@@ -24,8 +25,14 @@ function groups(v: unknown): WorkspaceGroup[] {
   });
 }
 
-/** save_session, get_last_session, clear_session: the tabs kept for the next launch. */
 export function registerSessionCommands(engine: BrowserEngine, session: SessionStore): void {
+  let quitting = false;
+  app.on("before-quit", () => {
+    quitting = true;
+  });
+  engine.windows.onClosed((win) => {
+    if (!quitting && engine.windows.all().some((w) => !w.incognito)) session.forgetWindow(win.label);
+  });
   engine.commands.register("save_session", {
     allow: ["chrome"],
     validate: (raw) => ({ tabs: tabs(record(raw).tabs), groups: groups(record(raw).groups) }),

@@ -7,15 +7,9 @@ export interface QrCodePayload {
   url: string;
 }
 
-// Generated entirely offline (the `qrcode` package encodes locally, no
-// network request) — this browser doesn't send URLs to a remote QR service
-// the way some "share to phone" features do.
 export function QrCodePanel({ payload }: { payload: QrCodePayload }) {
   const [dataUrl, setDataUrl] = useState<string | null>(null);
 
-  // The old code is wrong the instant the address changes, so it goes before
-  // the render rather than after it — a QR code for the previous page is worse
-  // than none at all, since it scans.
   useResetOnChange(payload.url, () => setDataUrl(null));
 
   useEffect(() => {

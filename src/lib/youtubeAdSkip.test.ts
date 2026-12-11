@@ -1,25 +1,9 @@
-/**
- * The YouTube ad handler (`src-tauri/src/adblock/youtube_ads.rs`).
- *
- * Its riskiest part is `__adblockGetSkipCoords`: whatever point it returns,
- * Rust clicks with a real, trusted mouse event. A point that is not really
- * on a clickable skip button lands on the video underneath — which toggles
- * play/pause — so these pin down when it may answer at all. Read out of the
- * Rust source rather than copied, like `videoAdSweep.test.ts`.
- */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 function blockScript(): string {
-  const rust = readFileSync(resolve("src-tauri/src/adblock/youtube_ads.rs"), "utf8");
-  const marker = 'pub const BLOCK_SCRIPT: &str = r#"';
-  const start = rust.indexOf(marker);
-  const end = rust.indexOf('"#;', start);
-  if (start === -1 || end === -1) throw new Error("the YouTube script is not where this expects");
-  // jsdom runs on localhost; the script only arms itself on YouTube.
-  return rust
-    .slice(start + marker.length, end)
+  return readFileSync(resolve("electron/main/injected/youtubeAdsBlock.inject.js"), "utf8")
     .replace("var host = window.location.hostname;", "var host = 'www.youtube.com';");
 }
 
@@ -43,7 +27,6 @@ beforeEach(() => {
     configurable: true,
     value: () => topElement,
   });
-  // The script patches these globals; restore jsdom's between tests.
   Object.defineProperty(window, "ytInitialPlayerResponse", { configurable: true, writable: true, value: undefined });
 });
 
@@ -55,7 +38,6 @@ function install() {
   new Function(blockScript())();
 }
 
-/** A player showing an advert, with a skip button in it. */
 function playerWithSkip(): { player: HTMLElement; button: HTMLElement; video: HTMLVideoElement } {
   const player = document.createElement("div");
   player.className = "html5-video-player ad-showing";
@@ -77,8 +59,6 @@ describe("where the YouTube skip click may land", () => {
     expect((window as Win).__adblockGetSkipCoords?.()).toEqual({ x: 550, y: 320 });
   });
 
-  /** Before its countdown ends the button is in the DOM with no box at all;
-   * its "centre" is then a corner of the video. */
   it("refuses while the button has no size", () => {
     const { button } = playerWithSkip();
     place(button, 0, 0, 0, 0);
@@ -106,9 +86,75 @@ describe("where the YouTube skip click may land", () => {
   });
 });
 
+class FakeXhr extends EventTarget {
+  readyState = 0;
+  body = "";
+  onreadystatechange: (() => void) | null = null;
+  get responseText() {
+    return this.body;
+  }
+  get response() {
+    return this.body;
+  }
+  open(_method: string, _url: string) {
+    this.readyState = 1;
+    this.body = "";
+  }
+  send() {}
+  answer(body: string) {
+    this.body = body;
+    this.readyState = 4;
+    this.onreadystatechange?.();
+    this.dispatchEvent(new Event("readystatechange"));
+  }
+}
+
+describe("the player data read over XMLHttpRequest", () => {
+  const PLAYER = "https://www.youtube.com/youtubei/v1/player";
+  const withAds = (id: string) => JSON.stringify({ videoDetails: { videoId: id }, adPlacements: [{}] });
+
+  beforeEach(() => {
+    class Xhr extends FakeXhr {}
+    Xhr.prototype.open = function (method: string, url: string) {
+      FakeXhr.prototype.open.call(this, method, url);
+    };
+    Xhr.prototype.send = function () {};
+    vi.stubGlobal("XMLHttpRequest", Xhr);
+    install();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const request = () => new XMLHttpRequest() as unknown as FakeXhr;
+
+  it("is already stripped for a handler the page set before send", () => {
+    const xhr = request();
+    let seen = "";
+    xhr.onreadystatechange = () => {
+      seen = xhr.responseText;
+    };
+    xhr.open("GET", PLAYER);
+    xhr.send();
+    xhr.answer(withAds("one"));
+    expect(seen).toContain("one");
+    expect(seen).not.toContain("adPlacements");
+  });
+
+  it("is the new answer when the same object is used again", () => {
+    const xhr = request();
+    const read = (url: string, body: string) => {
+      xhr.open("GET", url);
+      xhr.send();
+      xhr.answer(body);
+      return xhr.responseText;
+    };
+    expect(read(PLAYER, withAds("one"))).toContain("one");
+    expect(read(PLAYER, withAds("two"))).toContain("two");
+    expect(read("https://www.youtube.com/other", "plain")).toBe("plain");
+    expect(xhr.response).toBe("plain");
+  });
+});
+
 describe("which video the advert handling touches", () => {
-  /** The first `<video>` in the document is often not the player's — the
-   * home page and sidebar play previews on hover. */
   it("speeds up the player's own video, not the first one on the page", () => {
     const preview = document.createElement("video");
     document.body.appendChild(preview);

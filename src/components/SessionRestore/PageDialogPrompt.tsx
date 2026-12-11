@@ -5,7 +5,6 @@ import { MODAL_LAYER } from "../Modal/modalLayers";
 import styles from "./CloseWindowPrompt.module.css";
 import { t } from "../../i18n";
 
-/** A dialog a page asked for — see src-tauri/src/page_dialogs.rs. */
 export interface PageDialog {
   id: number;
   tabId: string;
@@ -43,12 +42,6 @@ const inputStyle = {
   font: "inherit",
 };
 
-/**
- * `alert`, `confirm`, `prompt`, "Leave this site?" and an HTTP sign-in,
- * asked in the browser's own voice rather than in the engine's windows.
- * Which site is asking is always said — a page must not be able to pass
- * its words off as the browser's.
- */
 export function PageDialogPrompt({ dialog, onAnswer }: { dialog: PageDialog | null; onAnswer: (answer: PageDialogAnswer) => void }) {
   const [text, setText] = useState("");
   const [username, setUsername] = useState("");

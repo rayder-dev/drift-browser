@@ -1,23 +1,9 @@
-/** Fuzzy matching for the tab search (Ctrl+Shift+A).
- *
- * A query is split on whitespace and every word has to be found, in any
- * order, in the title or in the address: "you mix" finds "Mix – YouTube",
- * "git rust" finds github.com/…/rust. A word is found when it is a substring
- * (best) or when its letters appear in order (a typo-tolerant subsequence,
- * "ytb" for "youtube"). Anything that is not found scores nothing and drops
- * out of the list.
- */
-
-/** Score of one word against one text, or `null` when it is not there. */
 function scoreWord(word: string, text: string): number | null {
   const at = text.indexOf(word);
   if (at >= 0) {
-    // A substring beats any subsequence. Starting a word, or the text, beats
-    // a hit in the middle of one.
     const boundary = at === 0 || /[^\p{L}\p{N}]/u.test(text[at - 1]);
     return 1000 + (boundary ? 200 : 0) - Math.min(at, 100);
   }
-  // Letters in order, with a bonus for each pair that sits side by side.
   let position = 0;
   let run = 0;
   let score = 0;
@@ -31,10 +17,6 @@ function scoreWord(word: string, text: string): number | null {
   return score;
 }
 
-/** How well `query` matches a title and an address. `null` means no match;
- * otherwise a higher number is a better one. An empty query matches
- * everything equally. A hit in the title counts for more than one in the
- * address, which is mostly noise ("www", "https"). */
 export function fuzzyScore(query: string, title: string, url: string): number | null {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return 0;
@@ -50,9 +32,6 @@ export function fuzzyScore(query: string, title: string, url: string): number | 
   return total;
 }
 
-/** `items` that match `query`, best first. Items that score the same keep
- * the order they came in (the tab strip's), and an empty query changes
- * nothing. */
 export function fuzzyFilter<T>(
   items: T[],
   query: string,

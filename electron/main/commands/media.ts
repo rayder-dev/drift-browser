@@ -1,18 +1,29 @@
 import type { BrowserEngine } from "../engine/BrowserEngine";
 import { INJECTED } from "../injected";
 import { bool, record, str } from "../ipc/validate";
-
-// Port of the playback half of commands/media.rs: pausing and resuming a tab's media from the media
-// panel, its speed and volume, and Picture-in-Picture.
+import { autoplayAllowScript } from "../privacy/pageProtections";
 
 const UI = ["chrome", "overlay", "internal"] as const;
-/** Said to the page before the browser starts playback itself: a click in the browser's chrome is the person acting. */
-const ALLOW_PLAYBACK = "window.__driftAutoplay && window.__driftAutoplay.allow();";
+const ALLOW_PLAYBACK = autoplayAllowScript();
 
-/** Marks what it stops, so PLAY_SCRIPT can start the same elements again and nothing else. */
+const DEEP_MEDIA = `
+function deepMedia(root, out) {
+  try {
+    var found = root.querySelectorAll('video, audio');
+    for (var i = 0; i < found.length; i++) out.push(found[i]);
+    var all = root.querySelectorAll('*');
+    for (var j = 0; j < all.length; j++) {
+      if (all[j].shadowRoot) deepMedia(all[j].shadowRoot, out);
+    }
+  } catch (e) {}
+  return out;
+}
+`;
+
 export const PAUSE_SCRIPT = `
 (function () {
-  var media = document.querySelectorAll('video, audio');
+  ${DEEP_MEDIA}
+  var media = deepMedia(document, []);
   for (var i = 0; i < media.length; i++) {
     var el = media[i];
     if (!el.paused && !el.ended) {
@@ -25,31 +36,80 @@ export const PAUSE_SCRIPT = `
 
 export const PLAY_SCRIPT = `
 (function () {
-  var media = document.querySelectorAll('video, audio');
+  ${DEEP_MEDIA}
+  var media = deepMedia(document, []);
+  var started = 0;
+  var play = function (el) {
+    var result;
+    try { result = el.play(); } catch (e) { return; }
+    if (result && result.catch) result.catch(function () {});
+    started++;
+  };
   for (var i = 0; i < media.length; i++) {
     var el = media[i];
     if (el.dataset.driftPaused !== '1') continue;
     delete el.dataset.driftPaused;
-    var started = el.play();
-    if (started && started.catch) started.catch(function () {});
+    play(el);
   }
+  if (started > 0) return;
+  // Nothing was paused from here: the person or the page paused it (a click on the player, the end of a clip). Pressing Play
+  // here still has to play: the one that matters most, a video before a sound, the bigger and the further loaded first, and
+  // only that one, so that a page's preview clips and hidden players are left alone.
+  var best = null, bestScore = -1;
+  for (var j = 0; j < media.length; j++) {
+    var m = media[j];
+    if (!(m.readyState > 0 || m.currentSrc || m.srcObject)) continue;
+    var r;
+    try { r = m.getBoundingClientRect(); } catch (e) { continue; }
+    var area = Math.max(r.width * r.height, (m.videoWidth || 0) * (m.videoHeight || 0));
+    var score = area + (m.tagName === 'VIDEO' ? 1e6 : 0) + (m.readyState >= 2 ? 1e3 : 0) + (m.paused ? 0 : -1e12);
+    if (m.paused && score > bestScore) { bestScore = score; best = m; }
+  }
+  if (best) play(best);
 })();
 `;
 
-/** Opens the browser's own Picture-in-Picture window for the video that is playing, or else the biggest one. */
-export const PICTURE_IN_PICTURE_SCRIPT = `
+const PICK_VIDEO = `
+${DEEP_MEDIA}
+function pickVideo() {
+  var best = null, bestScore = -1;
+  var videos = deepMedia(document, []);
+  for (var i = 0; i < videos.length; i++) {
+    var v = videos[i];
+    if (v.tagName !== 'VIDEO') continue;
+    if (!(v.readyState > 0 || v.currentSrc || v.srcObject)) continue;
+    var r;
+    try { r = v.getBoundingClientRect(); } catch (e) { continue; }
+    var area = Math.max(r.width * r.height, (v.videoWidth || 0) * (v.videoHeight || 0));
+    var score = area + (v.paused ? 0 : 1e9) + (v.readyState >= 2 ? 1e6 : 0);
+    if (score > bestScore) { bestScore = score; best = v; }
+  }
+  return best ? { video: best, score: bestScore } : null;
+}
+`;
+
+export const PICTURE_IN_PICTURE_PROBE = `
 (function () {
-  var videos = Array.prototype.slice.call(document.querySelectorAll('video')).filter(function (v) {
-    return v.readyState > 0 && !v.disablePictureInPicture;
-  });
-  if (!videos.length) return false;
-  var area = function (v) { return v.videoWidth * v.videoHeight; };
-  videos.sort(function (a, b) {
-    var pa = a.paused ? 0 : 1, pb = b.paused ? 0 : 1;
-    return pb - pa || area(b) - area(a);
-  });
-  if (document.pictureInPictureElement === videos[0]) { document.exitPictureInPicture(); return true; }
-  return videos[0].requestPictureInPicture().then(function () { return true; }, function () { return false; });
+  ${PICK_VIDEO}
+  var pick = pickVideo();
+  return JSON.stringify({ score: pick ? pick.score : -1, floating: !!document.pictureInPictureElement });
+})()
+`;
+
+export const PICTURE_IN_PICTURE_ENTER = `
+(function () {
+  ${PICK_VIDEO}
+  var pick = pickVideo();
+  if (!pick) return false;
+  try { pick.video.disablePictureInPicture = false; pick.video.removeAttribute('disablepictureinpicture'); } catch (e) {}
+  return pick.video.requestPictureInPicture().then(function () { return true; }, function () { return false; });
+})()
+`;
+
+export const PICTURE_IN_PICTURE_EXIT = `
+(function () {
+  if (!document.pictureInPictureElement) return false;
+  return document.exitPictureInPicture().then(function () { return true; }, function () { return false; });
 })()
 `;
 
@@ -66,24 +126,33 @@ export function registerMediaCommands(engine: BrowserEngine): void {
   const settings = new Map<string, MediaSettings>();
   engine.scripts.provide("media-control", () => INJECTED.mediaControl);
 
-  const run = (id: string, code: string, userGesture = false) => {
+  const webContentsOf = (id: string) => {
     const wc = engine.tabs.webContentsOf(id);
     if (!wc || wc.isDestroyed()) throw new Error(`no webview for tab "${id}"`);
-    return wc.executeJavaScript(code, userGesture);
+    return wc;
   };
-  const push = (id: string) => {
-    const s = settings.get(id);
+  const runInFrames = async (id: string, code: string, userGesture = false): Promise<{ frame: Electron.WebFrameMain; answer: unknown }[]> => {
+    const wc = webContentsOf(id);
+    const frames = wc.mainFrame.framesInSubtree.filter((f) => !f.detached);
+    const within = <T>(work: Promise<T>): Promise<T | null> => Promise.race([work, new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000).unref())]);
+    const answers = await Promise.all(
+      frames.map((frame) =>
+        within(frame.executeJavaScript(code, userGesture).then((answer: unknown) => ({ frame, answer }), () => null)),
+      ),
+    );
+    return answers.filter((a): a is { frame: Electron.WebFrameMain; answer: unknown } => a !== null);
+  };
+  const push = (id: string, s: MediaSettings | undefined = settings.get(id)) => {
     const wc = engine.tabs.webContentsOf(id);
-    if (s && wc && !wc.isDestroyed()) void wc.executeJavaScript(pushMediaScript(s)).catch(() => undefined);
+    if (s && wc && !wc.isDestroyed()) void runInFrames(id, pushMediaScript(s)).catch(() => undefined);
   };
   const change = (id: string, patch: Partial<MediaSettings>) => {
     const next = { rate: null, volume: null, ...settings.get(id), ...patch };
     if (next.rate === null && next.volume === null) settings.delete(id);
     else settings.set(id, next);
-    push(id);
+    push(id, next);
   };
 
-  // A new page (or a woken tab) gets the chosen speed and volume back.
   engine.tabs.on("loading", (id, _w, loading) => {
     if (!loading) push(id);
   });
@@ -92,7 +161,7 @@ export function registerMediaCommands(engine: BrowserEngine): void {
   engine.commands.register("set_tab_playing", {
     allow: UI,
     validate: (raw) => ({ id: str(record(raw).id, 64), playing: bool(record(raw).playing) }),
-    handler: async (a) => void (await run(a.id, a.playing ? ALLOW_PLAYBACK + PLAY_SCRIPT : PAUSE_SCRIPT)),
+    handler: async (a) => void (await runInFrames(a.id, a.playing ? ALLOW_PLAYBACK + PLAY_SCRIPT : PAUSE_SCRIPT, a.playing)),
   });
   engine.commands.register("set_tab_playback_rate", {
     allow: UI,
@@ -120,7 +189,22 @@ export function registerMediaCommands(engine: BrowserEngine): void {
   engine.commands.register("request_picture_in_picture", {
     allow: UI,
     validate: (raw) => ({ id: str(record(raw).id, 64) }),
-    // Run as if the person clicked in the page: the engine only opens the window for a gesture.
-    handler: async (a) => void (await run(a.id, ALLOW_PLAYBACK + PICTURE_IN_PICTURE_SCRIPT, true)),
+    handler: async (a) => {
+      const probes = await runInFrames(a.id, PICTURE_IN_PICTURE_PROBE, true);
+      const read = probes.map(({ frame, answer }) => {
+        try {
+          return { frame, ...(JSON.parse(String(answer)) as { score: number; floating: boolean }) };
+        } catch {
+          return { frame, score: -1, floating: false };
+        }
+      });
+      const floating = read.find((p) => p.floating);
+      if (floating) {
+        await floating.frame.executeJavaScript(PICTURE_IN_PICTURE_EXIT, true).catch(() => undefined);
+        return;
+      }
+      const best = read.filter((p) => p.score >= 0).sort((x, y) => y.score - x.score)[0];
+      if (best) await best.frame.executeJavaScript(ALLOW_PLAYBACK + PICTURE_IN_PICTURE_ENTER, true).catch(() => undefined);
+    },
   });
 }

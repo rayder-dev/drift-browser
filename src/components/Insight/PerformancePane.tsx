@@ -1,5 +1,5 @@
 import { MouseEvent as ReactMouseEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "@ipc/core";
 import { ChevronRight, Circle, RefreshCw, RotateCw, Square, Trash2 } from "lucide-react";
 import { t, N_ } from "../../i18n";
 import { useSignal } from "./cdp";
@@ -8,8 +8,6 @@ import type { Payload } from "./protocol";
 import type { DevtoolsSession } from "./session";
 import { Column, cx, DataGrid, Empty, Filter, Select, SubTabs, ToolButton, Toolbar, ToolSep, useSize } from "./ui";
 import s from "./DevTools.module.css";
-
-// ---- small charts --------------------------------------------------------------------
 
 function Sparkline({ values, max }: { values: number[]; max?: number }) {
   const top = Math.max(max ?? 0, ...values, 1e-9);
@@ -20,8 +18,6 @@ function Sparkline({ values, max }: { values: number[]; max?: number }) {
     </svg>
   );
 }
-
-// ---- Performance monitor ---------------------------------------------------------------
 
 const MONITOR = [
   { id: "cpu", label: N_("CPU usage"), format: (v: number) => `${v.toFixed(1)}%`, max: 100 },
@@ -69,7 +65,7 @@ function Monitor({ session, active }: { session: DevtoolsSession; active: boolea
           return next;
         });
       } catch {
-        /* the page went away */
+        void 0;
       }
     };
     void tick();
@@ -96,8 +92,6 @@ function Monitor({ session, active }: { session: DevtoolsSession; active: boolea
     </div>
   );
 }
-
-// ---- CPU profile ----------------------------------------------------------------------------
 
 interface ProfileNode {
   id: number;
@@ -132,8 +126,6 @@ interface Analysed {
 
 const SYNTHETIC = new Set(["(root)", "(program)", "(idle)", "(garbage collector)"]);
 
-/** Times per node and the flame chart's bars, in milliseconds from the
- * start of the recording. */
 export function analyseProfile(profile: Profile): Analysed {
   const nodes = new Map(profile.nodes.map((n) => [n.id, n]));
   const parent = new Map<number, number>();
@@ -299,7 +291,6 @@ function bottomUp(data: Analysed): FunctionRow[] {
     const key = `${f.functionName}|${f.url}|${f.lineNumber}|${f.columnNumber}`;
     const row = rows.get(key) ?? { key, name: f.functionName || t("(anonymous)"), node, self: 0, total: 0 };
     row.self += data.self.get(node.id) ?? 0;
-    // A recursive function's inner calls are inside its outer one already.
     let nested = false;
     for (let p = data.parent.get(node.id); p !== undefined; p = data.parent.get(p)) {
       const pf = data.nodes.get(p)!.callFrame;
@@ -464,8 +455,6 @@ function CpuProfiler({ session }: { session: DevtoolsSession }) {
   );
 }
 
-// ---- Web Vitals ------------------------------------------------------------------------------
-
 const VITALS_SCRIPT = `(async function(){
   function read(type, extra){return new Promise(function(resolve){try{var o=new PerformanceObserver(function(l){resolve(l.getEntries());o.disconnect();});o.observe(Object.assign({type:type,buffered:true},extra||{}));setTimeout(function(){try{o.disconnect()}catch(e){}resolve([]);},400);}catch(e){resolve([]);}});}
   var r=await Promise.all([read('largest-contentful-paint'),read('layout-shift'),read('event',{durationThreshold:16}),read('paint')]);
@@ -578,8 +567,6 @@ export function PerformancePane({ session, active }: { session: DevtoolsSession;
     </div>
   );
 }
-
-// ---- Memory ---------------------------------------------------------------------------------
 
 interface HeapClass {
   name: string;
@@ -725,7 +712,7 @@ export function MemoryPane({ session, active }: { session: DevtoolsSession; acti
         setUsed({ used: usedSize, total: totalSize });
         setHeap((prev) => [...prev, usedSize].slice(-60));
       } catch {
-        /* the page went away */
+        void 0;
       }
     };
     void tick();
@@ -736,12 +723,14 @@ export function MemoryPane({ session, active }: { session: DevtoolsSession; acti
     };
   }, [active, session]);
 
+  const lastSnapshotId = useRef(0);
+
   async function takeSnapshot() {
     setBusy(t("Taking heap snapshot…"));
     setError("");
     try {
       const summary = await invoke<HeapSummary>("insight_heap_snapshot", { id: session.tabId });
-      const id = (snapshots[snapshots.length - 1]?.id ?? 0) + 1;
+      const id = (lastSnapshotId.current = Math.max(lastSnapshotId.current, snapshots[snapshots.length - 1]?.id ?? 0) + 1);
       setSnapshots((prev) => [...prev, { id, title: t("Snapshot {0}", { 0: id }), summary }]);
       setSelected(id);
       setAllocations(null);

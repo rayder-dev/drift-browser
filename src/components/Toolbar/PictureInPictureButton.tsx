@@ -1,5 +1,5 @@
 import { PictureInPicture2 } from "lucide-react";
-import { requestPictureInPicture } from "../../lib/tauriApi";
+import { requestPictureInPicture } from "../../lib/ipcApi";
 import styles from "./Toolbar.module.css";
 import { t } from "../../i18n";
 
@@ -7,8 +7,6 @@ interface PictureInPictureButtonProps {
   activeTabId: string | null;
 }
 
-// Pops the active tab's playing (or first available) <video> into a native
-// floating Picture-in-Picture window — see src-tauri/src/commands/media.rs.
 export function PictureInPictureButton({ activeTabId }: PictureInPictureButtonProps) {
   return (
     <button

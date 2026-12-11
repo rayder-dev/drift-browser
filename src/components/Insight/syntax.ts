@@ -1,8 +1,3 @@
-// Tokenizers for the code the developer tools show: JavaScript (and JSON),
-// CSS and HTML. Good enough to colour code and to drive the pretty-printer
-// (prettyPrint.ts) — they never reject anything, and an input they do not
-// understand still comes back as tokens covering every character.
-
 export type TokenKind =
   | "keyword"
   | "ident"
@@ -24,7 +19,6 @@ export type TokenKind =
 export interface Token {
   kind: TokenKind;
   text: string;
-  /** Offset of the token's first character in the source. */
   start: number;
 }
 
@@ -38,7 +32,6 @@ const KEYWORDS = new Set(
   ).split(" "),
 );
 
-/** Keywords after which a `/` starts a regular expression, not a division. */
 const REGEX_AFTER_KEYWORD = new Set(["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await"]);
 
 const OPERATORS = [
@@ -55,12 +48,9 @@ function isIdentPart(c: string): boolean {
   return /[\w$]/.test(c) || c.charCodeAt(0) >= 0x80;
 }
 
-/** Splits JavaScript into tokens, whitespace and newlines included. */
 export function tokenizeJs(src: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
-  // Template literals can nest: `${ `${x}` }`. Each entry is the brace
-  // depth at which the enclosing template resumes.
   const templateStack: number[] = [];
   let braceDepth = 0;
   let lastSignificant: Token | null = null;
@@ -81,8 +71,6 @@ export function tokenizeJs(src: string): Token[] {
   };
 
   const readTemplate = (from: number) => {
-    // From just after a backtick or a closing `}` of a substitution, up to
-    // and including the closing backtick or the next `${`.
     let j = from;
     while (j < src.length) {
       const c = src[j];
@@ -203,12 +191,9 @@ export function tokenizeJs(src: string): Token[] {
   return tokens;
 }
 
-/** Splits CSS into tokens. */
 export function tokenizeCss(src: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
-  // Whether the parser is between `{` and `}` of a rule (declarations) and,
-  // inside one, past a property's colon (its value).
   let depth = 0;
   let inValue = false;
   const push = (kind: TokenKind, start: number, end: number) => tokens.push({ kind, text: src.slice(start, end), start });
@@ -271,7 +256,6 @@ export function tokenizeCss(src: string): Token[] {
       push("number", start, i);
       continue;
     }
-    // A run of anything else: a selector, a property name or a value word.
     while (i < src.length && !/[\s{};:,()"'/]/.test(src[i])) i++;
     if (i === start) i++;
     const kind: TokenKind = depth === 0 || (!inValue && src.slice(i).trimStart().startsWith("{")) ? "selector" : inValue ? "ident" : "property";
@@ -280,13 +264,10 @@ export function tokenizeCss(src: string): Token[] {
   return tokens;
 }
 
-/** Splits HTML into tokens: tags with their attributes, comments, text. */
 export function tokenizeHtml(src: string): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   const push = (kind: TokenKind, start: number, end: number) => {
-    // Newlines inside a token become tokens of their own, so the result can
-    // be cut into lines.
     let from = start;
     for (let j = start; j < end; j++) {
       if (src[j] === "\n") {
@@ -328,7 +309,6 @@ export function tokenizeHtml(src: string): Token[] {
         }
       }
       if (i < src.length) push("tag", i, ++i);
-      // The insides of <script> and <style> are not HTML.
       const tagName = src.slice(start + 1, j).toLowerCase();
       if (tagName === "script" || tagName === "style") {
         const close = src.toLowerCase().indexOf(`</${tagName}`, i);
@@ -361,7 +341,6 @@ export function tokenize(src: string, language: Language): Token[] {
   }
 }
 
-/** Tokens cut at line ends: one array per line of `src`. */
 export function tokenLines(src: string, language: Language): Token[][] {
   const lines: Token[][] = [[]];
   if (language === "text") {
@@ -392,7 +371,6 @@ export function tokenLines(src: string, language: Language): Token[][] {
   return lines;
 }
 
-/** Guesses the language from a URL and a MIME type. */
 export function languageOf(url: string, mimeType?: string): Language {
   const mime = (mimeType ?? "").toLowerCase();
   if (mime.includes("json")) return "json";

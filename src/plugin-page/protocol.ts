@@ -1,18 +1,3 @@
-// What a plugin's page, running in the sandboxed frame, may ask of the shell
-// around it (plugin-page.html), and the shell's side of answering.
-//
-// The page is third-party code. It can say anything over `postMessage`, so
-// everything it says is untrusted input:
-//
-// * Which plugin it is never comes from the message. The shell's own address
-//   names the plugin, and the Tauri commands behind these calls take no id at
-//   all -- Rust reads it from the tab's committed URL. A message that *claims*
-//   an id is therefore refused outright when that id is not the shell's own:
-//   there is no legitimate reason to send one, and one that names another
-//   plugin is an attempt to speak for it.
-// * Only the methods listed here exist.
-// * Nothing of the message is passed on except the validated fields.
-
 export const THEME_VARS = [
   "--bg-app",
   "--bg-tabbar-hover",
@@ -59,16 +44,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/**
- * Checks one message from the framed page. `ownPluginId` is the id the shell
- * took from its own address.
- */
 export function parseFrameMessage(raw: unknown, ownPluginId: string): ParsedFrameMessage {
   if (!isRecord(raw) || raw.kind !== "drift-call") {
     return { ok: false, reason: "not a plugin call" };
   }
   const params = isRecord(raw.params) ? raw.params : {};
-  // A claim to be some other plugin, anywhere a claim could be made.
   for (const claimed of [raw.pluginId, raw.id, params.pluginId, params.id]) {
     if (claimed !== undefined && claimed !== ownPluginId) {
       return { ok: false, reason: "message names another plugin" };
@@ -103,8 +83,6 @@ export function parseFrameMessage(raw: unknown, ownPluginId: string): ParsedFram
   }
 }
 
-/** The shell's two ways into Rust. Neither takes a plugin id: Rust reads it
- * from this tab's address. */
 export interface ShellApi {
   storageGet: (key: string) => Promise<unknown>;
   send: (message: unknown) => Promise<unknown>;
@@ -112,8 +90,6 @@ export interface ShellApi {
 
 export type FrameReply = { kind: "drift-result"; callId: number; ok: boolean; value?: unknown; error?: string };
 
-/** Answers a validated call. `ready` has no reply of its own: the shell
- * answers it with the init message. */
 export async function answerCall(call: FrameCall, api: ShellApi): Promise<FrameReply | null> {
   if (call.method === "ready") return null;
   try {

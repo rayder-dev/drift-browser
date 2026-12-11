@@ -3,23 +3,8 @@
     if (window.__driftVideoAds) return;
     window.__driftVideoAds = true;
 
-    // YouTube has its own handler (`adblock::youtube_ads`), which strips the
-    // adverts out of the player's data and knows the player's own ad-state
-    // classes. Running this generic one there as well meant two scripts
-    // fighting over the same `<video>`, one of them guessing from text.
-    if (/(^|.)(youtube|youtube-nocookie).com$/.test(location.hostname)) return;
+    if (/(^|\.)(youtube|youtube-nocookie)\.com$/.test(location.hostname)) return;
 
-    // "This is an advert" as players spell it. Deliberately anchored on the
-    // word plus a counter or a countdown, so ordinary page text containing
-    // "ad" or "реклама" (an article *about* advertising, a section heading)
-    // is not enough on its own.
-    //
-    // No `\b` around the Cyrillic ones: JavaScript's word boundary is
-    // defined on ASCII, so `\bреклама\b` does not match "Реклама 1/2" at
-    // all – it silently matched nothing, which is the worst way for a
-    // pattern to be wrong. Anchoring on the surrounding shape (a counter,
-    // or the whole label being just the word) does the same job here,
-    // where the text being tested is already known to be a short badge.
     var AD_LABEL = [
       /реклама\s*\d+\s*(?:\/|из)\s*\d+/i,
       /^\s*реклама\s*\d*\s*$/i,
@@ -29,10 +14,6 @@
       /publicité/i,
     ];
 
-    // A skip control that is still counting down – "Пропустить через 14",
-    // "Skip in 5". Matching these is how the clickable state is told apart
-    // from the waiting one: same button, and clicking it early does nothing
-    // (or, on some players, counts as an ad click).
     var SKIP_WAITING = [
       /пропустить\s+(?:через|рекламу\s+через)?\s*\d+/i,
       /skip\s+(?:ad\s+)?in\s*\d+/i,
@@ -40,7 +21,6 @@
       /\d+\s*(?:сек|s|sec)\b.*пропуст/i,
     ];
 
-    // The same control once it is live.
     var SKIP_READY = [
       /^\s*пропустить(?:\s+рекламу)?\s*$/i,
       /^\s*skip\s*(?:ad|ads|advertisement)?\s*(?:›|>|»)?\s*$/i,
@@ -48,22 +28,15 @@
       /^\s*passer\s+(?:la\s+)?publicité\s*$/i,
     ];
 
-    // How long an ad can be before winding it forward is left alone. A
-    // pre-roll is seconds; a feature-length video that happens to sit in a
-    // container with an ad label is not something to seek to the end of.
     var MAX_AD_SECONDS = 240;
 
-    // Set while some ancestor frame is showing ad chrome. Kept as a
-    // deadline rather than a flag so it lapses on its own the moment the
-    // messages stop – no "ad is over" event to miss, and nothing left stuck
-    // in ad mode if a frame goes away mid-advert.
     var adModeUntil = 0;
 
     window.addEventListener("message", function (event) {
       var data = event.data;
+      if (event.source !== window.parent || window.parent === window) return;
       if (!data || data.__drift !== "ad-mode") return;
       adModeUntil = Date.now() + 2000;
-      // Pass it on: the advert may be another frame deeper still.
       relayAdMode();
     });
 
@@ -88,17 +61,9 @@
       return style.visibility !== "hidden" && style.display !== "none" && style.opacity !== "0";
     }
 
-    // The player: the nearest ancestor of the video that is roughly the
-    // video's own size. Same geometric idea `dark_mode.rs` uses to find a
-    // player wrapper – every site names its containers differently, but
-    // they all wrap the picture tightly.
     function playerOf(video) {
       var rect = video.getBoundingClientRect();
       var area = rect.width * rect.height;
-      // Starting from the video itself, not its parent: a parent taken
-      // unmeasured was often the whole page section the video sat in, and
-      // every ad label anywhere in that section then counted as the
-      // player's own.
       if (area <= 0) return video;
       var best = video;
       var current = video.parentElement;
@@ -114,12 +79,6 @@
       return best;
     }
 
-    // Short, visible text nodes only: an ad label is a badge, and scanning
-    // whole paragraphs invites the false positives this file exists to
-    // avoid.
-    // Both scans below go through this, so a player that keeps its overlay
-    // in an open shadow root (the web-component players do) is searched the
-    // same as any other – `querySelectorAll` alone stops at the boundary.
     function elementsIn(root, selector) {
       var out = [];
       if (!root || !root.querySelectorAll) return out;
@@ -137,21 +96,10 @@
       return out;
     }
 
-    // Every text node, not a guessed list of tags.
-    //
-    // This used to scan `div,span,button,a,p`, which is a bet on how a
-    // player marks up its badge – and the diagnostics said the bet lost:
-    // on a real pre-roll the ad's own `<video>` was found, playing, right
-    // next to the film's, while the "Реклама 1/2" sitting on top of it
-    // matched nothing. A text walk cannot be wrong about which element the
-    // text is in, because it never asks.
     function labelledAsAd(root) {
       return scanText(root, AD_LABEL, SKIP_WAITING) !== null;
     }
 
-    /** First visible short text under `root` matching any of the patterns
-     * given, or null. Shadow roots are walked too, since a player built as
-     * a web component keeps its overlay in one. */
     function scanText(root, patternsA, patternsB) {
       if (!root) return null;
       var doc = root.ownerDocument || document;
@@ -166,8 +114,6 @@
       while ((node = walker.nextNode()) && seen < 1500) {
         seen++;
         var text = (node.nodeValue || "").trim();
-        // A badge, not a paragraph: an advert label is a handful of
-        // characters, and matching long text is how false positives get in.
         if (!text || text.length > 40) continue;
         if (!matchesAny(patternsA, text) && !(patternsB && matchesAny(patternsB, text))) continue;
         var el = node.parentElement;
@@ -175,7 +121,6 @@
         return el;
       }
 
-      // Same walk inside any open shadow roots.
       var hosts = [];
       try {
         var all = root.querySelectorAll ? root.querySelectorAll("*") : [];
@@ -193,11 +138,7 @@
     function clickableSkip(root) {
       var el = scanText(root, SKIP_READY, null);
       if (!el) return null;
-      // The text says the control is live; these say the element is.
       if (el.disabled || el.getAttribute("aria-disabled") === "true") return null;
-      // Players wrap the label in a span inside the real button – pressing
-      // the label works when it bubbles, but the button is the honest
-      // target when it is right there.
       var button = el.closest ? el.closest("button,a,[role=button]") : null;
       return button && visible(button) ? button : el;
     }
@@ -206,11 +147,6 @@
       return elementsIn(root, "video");
     }
 
-    // A real press, not just `element.click()`. Skip controls in these
-    // players are usually overlay `<div>`s wired to pointer or mouse
-    // events, and `click()` dispatches only the click event itself – the
-    // handler waiting on `pointerdown`/`mouseup` never hears it, which
-    // looks exactly like "the button does nothing".
     function press(el) {
       var opts = { bubbles: true, cancelable: true, view: el.ownerDocument.defaultView };
       var sequence = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
@@ -232,23 +168,13 @@
         return;
       }
 
-      // Still counting down. Two ways to be through it sooner, applied
-      // together because players defeat them differently:
-      //
-      // * run the advert at speed. A VAST player watches its own media for
-      //   `ended`, and nothing about that cares how fast the media got
-      //   there – this survives players that fight seeking.
-      // * wind it to the end outright. Faster when it works, and harmless
-      //   when the player snaps the position back.
-      //
-      // Muted throughout: a fifteen-second advert at sixteen times speed is
-      // a noise nobody asked for.
       try {
+        if (!video.__driftAdMuted) {
+          video.__driftAdMuted = true;
+          video.__driftWasMuted = video.muted;
+        }
         video.muted = true;
         if (video.playbackRate < 8) {
-          // Marked so `restore` below knows this speed is *ours*. Without
-          // the mark it could only guess from the number, and would take a
-          // person watching at 2x for its own speed-up.
           video.__driftAdSpedUp = true;
           video.playbackRate = 16;
         }
@@ -262,43 +188,20 @@
       } catch (e) {}
     }
 
-    // Undoes the speed-up once the advert is over, so the film does not
-    // start at sixteen times speed. Keyed on the ad label being gone rather
-    // than on any event, since the same element often carries both.
     function restore(video) {
       try {
+        if (video.__driftAdMuted) {
+          video.__driftAdMuted = false;
+          video.muted = !!video.__driftWasMuted;
+        }
         if (video.__driftAdSpedUp) {
           video.__driftAdSpedUp = false;
-          // Back to whatever the person chose in the media panel, not a
-          // flat 1 – an unconditional reset here silently cancelled a
-          // chosen playback speed every time an advert played. See
-          // `crate::media_control`.
           video.playbackRate =
             window.__driftMedia ? window.__driftMedia.rateForRestore() : 1;
-        } else if (video.playbackRate > 1.5 && video.__driftAdRate !== false) {
-          // A speed-up this script did not perform and does not have a mark
-          // for – an older document, or an element it lost track of. Only
-          // reachable when nothing has chosen a rate, so 1 is right.
-          if (!window.__driftMedia || window.__driftMedia.rateForRestore() === 1) {
-            video.playbackRate = 1;
-          }
         }
       } catch (e) {}
     }
 
-    /** An advert recognised by shape rather than by wording.
-     *
-     * A pre-roll is a second `<video>` laid exactly over the one it
-     * interrupts: same box, the film paused (and, being a stream, of
-     * unknown length), the advert playing and only seconds long. That is
-     * what the diagnostics found on a player whose badge matched nothing,
-     * and it holds regardless of language, markup or ad network.
-     *
-     * The conditions are deliberately all required together – one video is
-     * not enough, two videos of similar length are not enough, and neither
-     * is a playing video whose neighbour is also playing. A page with a
-     * trailer beside an article does not look like this.
-     */
     function looksLikePreroll(video, others) {
       var duration = video.duration;
       if (!isFinite(duration) || duration <= 0 || duration > MAX_AD_SECONDS) return false;
@@ -309,28 +212,14 @@
         if (other === video || !other.paused) continue;
         var r = other.getBoundingClientRect();
         if (r.width < 120 || r.height < 80) continue;
-        // Same box, within a few pixels: layered, not merely nearby.
         if (Math.abs(r.width - box.width) > 8 || Math.abs(r.height - box.height) > 8) continue;
         if (Math.abs(r.left - box.left) > 8 || Math.abs(r.top - box.top) > 8) continue;
-        // The interrupted video is a stream of its own, unknown length, or
-        // at least much longer than an advert.
         if (isFinite(other.duration) && other.duration <= MAX_AD_SECONDS) continue;
         return true;
       }
       return false;
     }
 
-    // Is an advert being announced *on a player* in this document? Used for
-    // the case below, where the media itself is somewhere this document
-    // cannot see.
-    //
-    // The label has to sit on top of something that plays: a video here, or
-    // the frame an advert's media lives in. A bare "Реклама" anywhere on the
-    // page is not that. YouTube tags every sponsored card in its feed and
-    // sidebar with it, news sites caption their banner slots with it, and
-    // reading one of those as "an advert is playing" sped every video on the
-    // page to 16x, muted it, and wound anything under four minutes to its
-    // end.
     function documentShowsAd() {
       var players = elementsIn(document, "video,iframe").filter(visible);
       if (!players.length) return false;
@@ -343,10 +232,6 @@
       return false;
     }
 
-    /** Every visible advert or countdown label under `root` (and its open
-     * shadow roots), up to a handful – the same walk `scanText` does, but
-     * not stopping at the first, since the first on a page is as likely to
-     * be a sponsored card as the badge on the player. */
     function labelsIn(root, out) {
       if (!root || out.length >= 20) return out;
       var doc = root.ownerDocument || document;
@@ -384,7 +269,6 @@
     function sweep() {
       var root = document.body || document.documentElement;
       var showsAd = root ? documentShowsAd() : false;
-      // Whoever can see the advert announced tells everyone below.
       if (showsAd) relayAdMode();
       var inAdMode = showsAd || Date.now() < adModeUntil;
 
@@ -394,8 +278,6 @@
         if (video.paused || video.readyState < 2) {
           continue;
         }
-        // Either this document says an advert is playing, or an ancestor
-        // does and this is the frame the advert is actually in.
         var player = playerOf(video);
         if (inAdMode || (player && labelledAsAd(player)) || looksLikePreroll(video, found)) {
           skipAdIn(video, player);
@@ -404,24 +286,11 @@
         }
       }
 
-      // The chrome's own document: press the skip control the moment it is
-      // live. A ready skip control together with an ad label in the same
-      // document is a pair that does not occur by accident.
       if (!showsAd || !root) return;
       var button = clickableSkip(root);
       if (button) press(button);
     }
 
-    // Polled rather than driven by events: a countdown ticking from 14 to 0
-    // is a text change inside a player that may re-render itself entirely,
-    // and this runs on every page in every frame, so it is deliberately
-    // cheap and only does real work while something is actually playing.
-    // --- diagnostics ---------------------------------------------------
-    //
-    // Says what this frame can see, but only while there is something
-    // ad-shaped to say it about, and only when the picture changes. Reads
-    // into the browser's own log (see `report_video_ad`), which is how this
-    // gets debugged without a console in a cross-origin frame.
     var reportsLeft = 12;
     var lastReport = "";
 
@@ -462,11 +331,6 @@
     }
 
     function report() {
-      // A diagnostic, off unless asked for: set `__driftVideoAdDebug = true`
-      // in the page (the Insight console will do) to have it log again. Left
-      // on, every page with a video made page-bridge calls a strict
-      // Content-Security-Policy refuses – visibly to the site, naming this
-      // browser – for log lines nobody was reading.
       if (!window.__driftVideoAdDebug) return;
       if (reportsLeft <= 0) return;
       var root = document.body || document.documentElement;
@@ -479,60 +343,25 @@
       lastReport = line;
       reportsLeft--;
       try {
-        window.__TAURI__.core.invoke("plugin:page-bridge|report_video_ad", { info: line });
+        window.__DRIFT__.core.invoke("plugin:page-bridge|report_video_ad", { info: line });
       } catch (e) {}
     }
 
-    // --- When the sweep above is allowed to run -----------------------
-    //
-    // This used to be a flat `setInterval(…, 400)`, running in every frame
-    // of every tab for the life of the document. That is 2.5 sweeps a
-    // second, and a sweep is not cheap: `documentShowsAd` walks up to 1500
-    // text nodes through a TreeWalker matching each against a dozen regexes,
-    // and `videos(document)` enumerates every element in the document
-    // looking for shadow roots to descend into. On a page with no video at
-    // all – which is nearly every page, in nearly every frame – all of that
-    // work ran continuously and could never find anything.
-    //
-    // So the expensive pass now runs only while this frame plausibly has an
-    // advert to skip, and something cheap decides whether it does. The
-    // shape is the one `adblock::youtube_ads` already uses for its own
-    // fallback loop, for the same reason: an always-on tab-count cost is
-    // paid by every open tab whether or not anyone is looking at it.
     var FAST_MS = 400;
-    // The idle check is the same detection the sweep uses, minus the text
-    // walk – a document with no video in it has nothing to label.
     var IDLE_MS = 2000;
-    // A background tab still gets both, just slower: it can be playing
-    // audio somebody is listening to, and an advert that slips through
-    // should still be skipped, with more latency rather than never.
     var HIDDEN_FACTOR = 4;
-    // Sweeps with nothing found before the fast loop stands down. Not one:
-    // an advert ends a moment before the next video starts, and dropping to
-    // the idle cadence in that gap costs a second of the next pre-roll.
     var IDLE_SWEEPS_BEFORE_STANDDOWN = 8;
 
     var fastTimer = null;
     var quietSweeps = 0;
 
-    /** Cheap test for "is there anything here to act on".
-     *
-     * Deliberately not `labelledAsAd`: that is the expensive half, and a
-     * frame with no video element cannot be showing a video advert whatever
-     * its text says. */
     function worthSweeping() {
       if (Date.now() < adModeUntil) return true;
-      // Fast native path first, so the shadow-root walk below is reached
-      // only by the documents that need it.
       if (document.querySelector && document.querySelector("video")) return true;
       return videos(document).length > 0;
     }
 
     function runSweep() {
-      // Checked per tick rather than once at install: this script is fixed
-      // when the tab is created, but whether blocking applies is decided per
-      // navigation (allowlist, master switch) – see
-      // `adblock::cosmetic::disable_script`.
       if (window.__driftAdblockOff) return;
       try { sweep(); } catch (e) {}
       try { report(); } catch (e) {}
@@ -545,8 +374,6 @@
     function startFast() {
       quietSweeps = 0;
       if (fastTimer !== null) return;
-      // Immediately, not on the next tick: this is called from `play`, and
-      // a pre-roll's first frames are exactly what there is to skip.
       runSweep();
       fastTimer = window.setInterval(function () {
         runSweep();
@@ -559,11 +386,6 @@
       }, scaled(FAST_MS));
     }
 
-    // Media events are what usually starts an advert, and they arrive
-    // before any polling would have noticed – captured, because they do not
-    // bubble. A video inside a shadow root is the case these miss (media
-    // events are not composed, so they stop at the boundary), which is what
-    // the idle poll below is still for.
     ["play", "playing", "loadedmetadata"].forEach(function (type) {
       document.addEventListener(type, startFast, true);
     });
@@ -573,9 +395,6 @@
       if (fastTimer === null && worthSweeping()) startFast();
     }, IDLE_MS);
 
-    // Visibility changes the cadence, so the running loop is rebuilt at the
-    // new one rather than carrying the old interval until it happens to be
-    // restarted.
     document.addEventListener("visibilitychange", function () {
       if (fastTimer === null) return;
       window.clearInterval(fastTimer);

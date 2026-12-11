@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { listen } from "../lib/events";
 import { ChevronDown, ShieldCheck, Trash2 } from "lucide-react";
 import { useTheme } from "../hooks/useTheme";
-import { clearAdblockStats, getAdblockSiteStats, SiteBlockedStats } from "../lib/tauriApi";
+import { clearAdblockStats, getAdblockSiteStats, SiteBlockedStats } from "../lib/ipcApi";
 import styles from "./AdblockStatsPage.module.css";
 import { getUiLanguage, t, tn } from "../i18n";
 import { CATEGORY_LABELS, groupByCategory } from "../lib/trackerCategory";
@@ -24,15 +24,6 @@ export function AdblockStatsPage() {
   useEffect(() => {
     refresh();
 
-    // This page is a tab of its own, and what it lists keeps happening while
-    // it is open — every blocked request in every other tab. Read once, it
-    // stood at the numbers it had when it opened, with nothing to press to
-    // bring it up to date.
-    //
-    // Coalesced rather than refetched per event: the backend announces every
-    // blocked request (that is the same signal the toolbar counter runs on),
-    // and a busy page produces them in bursts. A second between reads is
-    // well under noticing and turns a burst into one round trip.
     let timer: ReturnType<typeof setTimeout> | null = null;
     const unlisten = listen("adblock-count-changed", () => {
       if (timer) return;

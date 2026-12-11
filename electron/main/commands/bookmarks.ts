@@ -10,11 +10,9 @@ export interface BookmarkServices {
   lock: HiddenLock;
 }
 
-/** Port of the bookmark commands in src-tauri/src/commands/bookmarks.rs (import, export, link check follow). */
 export function registerBookmarkCommands(engine: BrowserEngine, { bookmarks, folders, lock }: BookmarkServices): void {
   const everywhere = ["chrome", "overlay", "internal"] as const;
 
-  // Hidden bookmarks and private folders are only shown while the lock is open.
   const visibleBookmarks = (): Bookmark[] => (lock.isOpen() ? bookmarks.list() : bookmarks.list().filter((b) => !b.hidden));
   const visibleFolders = (): Folder[] => (lock.isOpen() ? folders.list() : folders.list().filter((f) => !f.hidden));
   const lockStatus = () => ({ enabled: lock.isSet(), unlocked: lock.isOpen() });
@@ -55,17 +53,12 @@ export function registerBookmarkCommands(engine: BrowserEngine, { bookmarks, fol
     },
   });
 
-  // "Forgot the password": the hidden items go with it, then the lock is dropped.
   engine.commands.register("reset_hidden_bookmarks", {
     allow: everywhere,
     validate: noArgs,
     handler: () => {
       const privateIds = new Set(folders.hiddenIds());
-      const doomed = bookmarks
-        .list()
-        .filter((b) => b.hidden || (b.folderId !== null && privateIds.has(b.folderId)))
-        .map((b) => b.url);
-      if (doomed.length > 0) bookmarks.removeByUrls(doomed);
+      bookmarks.removeIf((b) => b.hidden || (b.folderId !== null && privateIds.has(b.folderId)));
       for (const id of privateIds) folders.remove(id);
       lock.forget();
       everythingChanged();
@@ -88,6 +81,7 @@ export function registerBookmarkCommands(engine: BrowserEngine, { bookmarks, fol
     allow: everywhere,
     validate: (raw) => ({ name: str(record(raw).name, 200), hidden: bool(record(raw).hidden) }),
     handler: (a) => {
+      if (a.hidden && !lock.isOpen()) throw new Error("Unlock the hidden bookmarks first.");
       const folder = folders.create(a.name, a.hidden);
       notifyFolders();
       return folder;
@@ -98,10 +92,9 @@ export function registerBookmarkCommands(engine: BrowserEngine, { bookmarks, fol
     allow: everywhere,
     validate: (raw) => ({ id: str(record(raw).id, 64), hidden: bool(record(raw).hidden) }),
     handler: (a) => {
+      if (!a.hidden && !lock.isOpen()) throw new Error("Unlock the hidden bookmarks first.");
       folders.setHidden(a.id, a.hidden);
-      // What is in the folder follows it in or out of the lock.
-      const urls = bookmarks.list().filter((b) => b.folderId === a.id).map((b) => b.url);
-      if (urls.length > 0) bookmarks.setHidden(urls, a.hidden);
+      bookmarks.setHiddenIf((b) => b.folderId === a.id, a.hidden);
       notifyFolders();
       broadcastBookmarks();
     },
@@ -111,6 +104,7 @@ export function registerBookmarkCommands(engine: BrowserEngine, { bookmarks, fol
     allow: everywhere,
     validate: (raw) => ({ id: str(record(raw).id, 64), name: str(record(raw).name, 200) }),
     handler: (a) => {
+      if (!lock.isOpen() && folders.isHidden(a.id)) throw new Error("Unlock the hidden bookmarks first.");
       folders.rename(a.id, a.name);
       notifyFolders();
     },
@@ -120,6 +114,7 @@ export function registerBookmarkCommands(engine: BrowserEngine, { bookmarks, fol
     allow: everywhere,
     validate: (raw) => ({ id: str(record(raw).id, 64) }),
     handler: (a) => {
+      if (!lock.isOpen() && folders.isHidden(a.id)) throw new Error("Unlock the hidden bookmarks first.");
       bookmarks.clearFolder(a.id);
       folders.remove(a.id);
       notifyFolders();
@@ -131,9 +126,10 @@ export function registerBookmarkCommands(engine: BrowserEngine, { bookmarks, fol
     allow: everywhere,
     validate: (raw) => ({ urls: strList(record(raw).urls), folderId: optStr(record(raw).folderId, 64) ?? null }),
     handler: (a) => {
-      bookmarks.setFolder(a.urls, a.folderId);
-      // Filing something into a private folder makes it private.
-      if (a.folderId !== null && folders.isHidden(a.folderId)) bookmarks.setHidden(a.urls, true);
+      if (!lock.isOpen() && a.folderId !== null && folders.isHidden(a.folderId)) throw new Error("Unlock the hidden bookmarks first.");
+      bookmarks.setFolder(a.urls, a.folderId, lock.isOpen());
+      const target = a.folderId;
+      if (target !== null && folders.isHidden(target)) bookmarks.setHiddenIf((b) => b.folderId === target, true);
       return broadcastBookmarks();
     },
   });
@@ -142,7 +138,7 @@ export function registerBookmarkCommands(engine: BrowserEngine, { bookmarks, fol
     allow: everywhere,
     validate: (raw) => ({ url: str(record(raw).url), title: str(record(raw).title, 2000) }),
     handler: (a) => {
-      bookmarks.add(a.url, a.title);
+      bookmarks.add(a.url, a.title, lock.isOpen());
       return broadcastBookmarks();
     },
   });
@@ -151,7 +147,7 @@ export function registerBookmarkCommands(engine: BrowserEngine, { bookmarks, fol
     allow: everywhere,
     validate: (raw) => ({ url: str(record(raw).url), title: str(record(raw).title, 2000) }),
     handler: (a) => {
-      bookmarks.renameByUrl(a.url, a.title);
+      bookmarks.renameByUrl(a.url, a.title, lock.isOpen());
       return broadcastBookmarks();
     },
   });
@@ -160,9 +156,9 @@ export function registerBookmarkCommands(engine: BrowserEngine, { bookmarks, fol
     allow: everywhere,
     validate: (raw) => ({ urls: strList(record(raw).urls), hidden: bool(record(raw).hidden) }),
     handler: (a) => {
+      if (!a.hidden && !lock.isOpen()) throw new Error("Unlock the hidden bookmarks first.");
       bookmarks.setHidden(a.urls, a.hidden);
       if (!a.hidden) {
-        // A bookmark that is no longer private cannot stay in a private folder.
         const privateIds = new Set(folders.hiddenIds());
         const unfile = bookmarks
           .list()
@@ -178,7 +174,7 @@ export function registerBookmarkCommands(engine: BrowserEngine, { bookmarks, fol
     allow: everywhere,
     validate: (raw) => ({ urls: strList(record(raw).urls) }),
     handler: (a) => {
-      bookmarks.removeByUrls(a.urls);
+      bookmarks.removeByUrls(a.urls, lock.isOpen());
       return broadcastBookmarks();
     },
   });
@@ -187,7 +183,7 @@ export function registerBookmarkCommands(engine: BrowserEngine, { bookmarks, fol
     allow: everywhere,
     validate: (raw) => ({ url: str(record(raw).url) }),
     handler: (a) => {
-      bookmarks.removeByUrl(a.url);
+      bookmarks.removeByUrls([a.url], lock.isOpen());
       return broadcastBookmarks();
     },
   });

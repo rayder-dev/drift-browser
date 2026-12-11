@@ -1,12 +1,16 @@
+import { useEffect } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { useDialogs } from "./useDialogs";
 
-let api: ReturnType<typeof useDialogs>;
+const holder = { api: undefined as unknown as ReturnType<typeof useDialogs> };
 
 function Host() {
-  api = useDialogs();
-  return <>{api.dialog}</>;
+  const current = useDialogs();
+  useEffect(() => {
+    holder.api = current;
+  });
+  return <>{current.dialog}</>;
 }
 
 describe("useDialogs", () => {
@@ -14,14 +18,14 @@ describe("useDialogs", () => {
     render(<Host />);
     let answer: Promise<boolean>;
     act(() => {
-      answer = api.confirm("Delete it?");
+      answer = holder.api.confirm("Delete it?");
     });
     expect(screen.getByText("Delete it?")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "OK" }));
     await expect(answer!).resolves.toBe(true);
 
     act(() => {
-      answer = api.confirm("Again?");
+      answer = holder.api.confirm("Again?");
     });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await expect(answer!).resolves.toBe(false);
@@ -32,7 +36,7 @@ describe("useDialogs", () => {
     render(<Host />);
     let answer: Promise<string | null>;
     act(() => {
-      answer = api.prompt("Rename folder", "Music");
+      answer = holder.api.prompt("Rename folder", "Music");
     });
     const input = screen.getByRole("textbox");
     expect(input).toHaveValue("Music");
@@ -41,7 +45,7 @@ describe("useDialogs", () => {
     await expect(answer!).resolves.toBe("Podcasts");
 
     act(() => {
-      answer = api.prompt("Rename folder", "Music");
+      answer = holder.api.prompt("Rename folder", "Music");
     });
     fireEvent.keyDown(window, { key: "Escape" });
     await expect(answer!).resolves.toBeNull();
@@ -51,8 +55,8 @@ describe("useDialogs", () => {
     render(<Host />);
     let first: Promise<boolean>;
     act(() => {
-      first = api.confirm("First?");
-      void api.confirm("Second?");
+      first = holder.api.confirm("First?");
+      void holder.api.confirm("Second?");
     });
     await expect(first!).resolves.toBe(false);
     expect(screen.getByText("Second?")).toBeInTheDocument();

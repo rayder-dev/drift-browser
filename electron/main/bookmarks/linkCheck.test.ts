@@ -31,6 +31,15 @@ describe("isDisallowedHost", () => {
       expect(isDisallowedHost(h), h).toBe(true);
     }
   });
+  it("an IPv4 address inside an IPv6 one is judged as the IPv4 address, in the hex form a URL gives it", () => {
+    for (const h of ["[::ffff:7f00:1]", "[::ffff:a00:1]", "[::7f00:1]", "[64:ff9b::7f00:1]", "::ffff:c0a8:1"]) {
+      expect(isDisallowedHost(h), h).toBe(true);
+    }
+    expect(isDisallowedHost("[::ffff:808:808]")).toBe(false);
+    expect(isDisallowedHost("[2002:7f00:1::]")).toBe(true);
+    expect(isDisallowedHost("[2002:808:808::]")).toBe(false);
+    expect(isDisallowedHost(new URL("http://[::ffff:127.0.0.1]/").hostname)).toBe(true);
+  });
   it("ordinary public hosts are allowed", () => {
     for (const h of ["example.com", "8.8.8.8", "172.32.0.1", "100.63.0.1", "2001:4860:4860::8888", "www.localhost.example.com"]) {
       expect(isDisallowedHost(h), h).toBe(false);

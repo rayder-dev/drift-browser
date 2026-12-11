@@ -1,18 +1,7 @@
 import { createElement, ReactNode } from "react";
-import { ReadingBlock } from "../../lib/tauriApi";
+import { ReadingBlock } from "../../lib/ipcApi";
 import styles from "./ReadingPanel.module.css";
 
-/** Groups consecutive `listItem` blocks into one <ul> each, same as how a
- * page's own <li> siblings render — the extraction script (reader_mode.rs)
- * emits them flat since it has no notion of "this run of blocks was one
- * list" beyond adjacency.
- *
- * Its own module rather than a second export from `ReadingPanel.tsx`, for two
- * reasons: SavedArticlesPage renders a saved snapshot's `blocks` with it and
- * has no use for the panel around it, and a file exporting both a component
- * and a plain function cannot be hot-reloaded on its own while developing.
- * The styles stay with the panel — this is what the panel's markup looks
- * like, wherever it is drawn. */
 export function renderBlocks(blocks: ReadingBlock[]) {
   const nodes: ReactNode[] = [];
   let listBuffer: string[] = [];
@@ -56,9 +45,6 @@ export function renderBlocks(blocks: ReadingBlock[]) {
         );
         break;
       case "image":
-        // The address is the page's. Only a web or inline image is drawn, and
-        // without a `Referer`: this document is the browser's own, and its
-        // address is not something a site being read should be told.
         if (!/^(https?:\/\/|data:image\/)/i.test(block.src)) break;
         nodes.push(
           <img

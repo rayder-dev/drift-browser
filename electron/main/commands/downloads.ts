@@ -6,7 +6,6 @@ import type { BrowserEngine } from "../engine/BrowserEngine";
 import { noArgs, record, str } from "../ipc/validate";
 import type { SettingsStore } from "../settings/settings";
 
-/** Port of the direct-download commands in src-tauri/src/commands/downloads.rs (stream and page downloads follow). */
 export function registerDownloadCommands(
   engine: BrowserEngine,
   store: DownloadsStore,
@@ -18,6 +17,16 @@ export function registerDownloadCommands(
   const changed = () => engine.broadcast("downloads-changed", null);
 
   const discardPartials = (entries: DownloadEntry[]) => discardPartialFiles(entries);
+
+  const forgetPrivate = () => {
+    if (engine.windows.all().some((w) => w.privateKey !== null)) return;
+    const gone = store.removeWhere((e) => e.incognito && e.state !== "inProgress");
+    if (gone.length === 0) return;
+    for (const e of gone) manager.forget(e.id);
+    discardPartials(gone);
+    changed();
+  };
+  engine.windows.onClosed(forgetPrivate);
 
   engine.commands.register("get_downloads", {
     allow: everywhere,
@@ -70,7 +79,6 @@ export function registerDownloadCommands(
     },
   });
 
-  // Only a file the browser itself downloaded can be revealed; a page cannot use this to probe the disk.
   engine.commands.register("show_download_in_folder", {
     allow: everywhere,
     validate: (raw) => ({ path: str(record(raw).path, 4096) }),
@@ -80,6 +88,19 @@ export function registerDownloadCommands(
         throw new Error("unknown download");
       }
       shell.showItemInFolder(a.path);
+    },
+  });
+
+  engine.commands.register("open_download", {
+    allow: everywhere,
+    validate: (raw) => ({ path: str(record(raw).path, 4096) }),
+    handler: async (a) => {
+      if (!store.list().some((e) => e.path === a.path && e.state === "completed")) {
+        console.warn(`refusing to open a path that is not a finished download: ${a.path}`);
+        throw new Error("unknown download");
+      }
+      const err = await shell.openPath(a.path);
+      if (err) throw new Error(err);
     },
   });
 }

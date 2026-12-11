@@ -1,14 +1,8 @@
 import type { Session, WebContents } from "electron";
 import type { PermissionKind, PermissionsStore } from "./storage";
 
-/** A question nobody answers within this long is answered "no". */
 export const PENDING_TIMEOUT_MS = 180_000;
 
-/**
- * Permissions the browser does not ask about. Electron allows everything a page asks for unless
- * told otherwise (WebView2 asked), so each one is decided here: harmless ones are allowed,
- * everything else is refused.
- */
 const ALLOWED_QUIETLY = new Set(["fullscreen", "pointerLock", "clipboard-sanitized-write", "keyboardLock", "speaker-selection"]);
 
 interface TabInfoLike {
@@ -22,8 +16,10 @@ interface Group {
   done: boolean;
 }
 
+const MAX_PENDING_PER_TAB = 8;
+
 interface Pending {
-  group: Group;
+  groups: Group[];
   origin: string;
   kind: PermissionKind;
   tabId: string;
@@ -31,7 +27,6 @@ interface Pending {
   requestedAt: number;
 }
 
-/** `scheme://host[:port]`, the unit a decision is stored under. */
 export function permissionOrigin(uri: string): string | null {
   try {
     const u = new URL(uri);
@@ -41,7 +36,6 @@ export function permissionOrigin(uri: string): string | null {
   }
 }
 
-/** The managed kinds a page's request needs a decision for; null if the request is not one of ours. */
 export function kindsOf(permission: string, details: { mediaTypes?: readonly string[]; mediaType?: string }): PermissionKind[] | null {
   switch (permission) {
     case "media": {
@@ -60,11 +54,6 @@ export function kindsOf(permission: string, details: { mediaTypes?: readonly str
   }
 }
 
-/**
- * Camera, microphone, location and notification requests: answered from the stored decision for the
- * site, or put to the person in the prompt panel. Port of src-tauri/src/permissions/native.rs.
- * A private tab never reads or writes the stored decisions: it always asks.
- */
 export class PermissionManager {
   private readonly pending = new Map<string, Pending>();
   private nextId = 1;
@@ -73,11 +62,10 @@ export class PermissionManager {
   constructor(
     private readonly store: PermissionsStore,
     private readonly tabOf: (wc: WebContents) => TabInfoLike | undefined,
-    /** Tells the window the tab is in that a question is waiting. */
     private readonly ask: (tabId: string, request: { requestId: string; origin: string; kind: PermissionKind }) => void,
+    private readonly released: (tabId: string, requestIds: string[]) => void = () => {},
   ) {}
 
-  /** Starts answering permission requests of every page in a session. */
   attach(ses: Session, incognito: boolean): void {
     ses.setPermissionRequestHandler((wc, permission, callback, details) => {
       const tab = this.tabOf(wc);
@@ -87,12 +75,12 @@ export class PermissionManager {
       if (!origin || !tab) return callback(false);
       this.request(tab, origin, kinds, incognito, callback);
     });
-    // Asked without a prompt (navigator.permissions.query, Notification.permission): only a stored "allow" says yes.
     ses.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => {
       const kinds = kindsOf(permission, { mediaType: (details as { mediaType?: string }).mediaType });
       if (kinds === null) return ALLOWED_QUIETLY.has(permission);
       const tab = wc ? this.tabOf(wc) : undefined;
       if (incognito || tab?.incognito) return false;
+      if (wc && !tab) return false;
       const origin = permissionOrigin(requestingOrigin);
       return !!origin && kinds.length > 0 && kinds.every((k) => this.store.get(origin, k) === "allow");
     });
@@ -100,10 +88,6 @@ export class PermissionManager {
     this.sweeper.unref();
   }
 
-  /**
-   * One request from a page for the given kinds: answered at once from what is stored (a refusal
-   * for any one kind refuses all), or put to the person for each kind still undecided.
-   */
   request(tab: TabInfoLike, origin: string, kinds: PermissionKind[], incognitoSession: boolean, callback: (allow: boolean) => void): void {
     if (kinds.length === 0) return callback(false);
     const isPrivate = incognitoSession || tab.incognito;
@@ -111,26 +95,32 @@ export class PermissionManager {
     if (values.includes("deny")) return callback(false);
     const toAsk = kinds.filter((_, i) => values[i] === "ask");
     if (toAsk.length === 0) return callback(true);
+    const mine = [...this.pending.values()].filter((p) => p.tabId === tab.id);
+    const fresh = toAsk.filter((k) => !mine.some((p) => p.origin === origin && p.kind === k && p.incognito === isPrivate));
+    if (mine.length + fresh.length > MAX_PENDING_PER_TAB) return callback(false);
     const group: Group = { callback, remaining: toAsk.length, done: false };
     for (const kind of toAsk) {
+      const same = mine.find((p) => p.origin === origin && p.kind === kind && p.incognito === isPrivate);
+      if (same) {
+        same.groups.push(group);
+        continue;
+      }
       const requestId = String(this.nextId++);
-      this.pending.set(requestId, { group, origin, kind, tabId: tab.id, incognito: isPrivate, requestedAt: Date.now() });
+      this.pending.set(requestId, { groups: [group], origin, kind, tabId: tab.id, incognito: isPrivate, requestedAt: Date.now() });
       this.ask(tab.id, { requestId, origin, kind });
     }
   }
 
-  /** The person answered a prompt. With `remember`, the answer is kept for the site (never for a private tab). */
   respond(requestId: string, allow: boolean, remember: boolean): { remembered: boolean } {
     const p = this.pending.get(requestId);
     if (!p) return { remembered: false };
     this.pending.delete(requestId);
     const remembered = remember && !p.incognito;
     if (remembered) this.store.set(p.origin, p.kind, allow ? "allow" : "deny");
-    this.settle(p.group, allow);
+    for (const g of p.groups) this.settle(g, allow);
     return { remembered };
   }
 
-  /** A "no" ends the whole request at once; a "yes" waits for the other questions of the same request. */
   private settle(group: Group, allow: boolean): void {
     if (group.done) return;
     if (!allow) {
@@ -146,14 +136,17 @@ export class PermissionManager {
   }
 
   private release(ids: string[]): void {
+    const byTab = new Map<string, string[]>();
     for (const id of ids) {
       const p = this.pending.get(id);
       this.pending.delete(id);
-      if (p) this.settle(p.group, false);
+      if (!p) continue;
+      for (const g of p.groups) this.settle(g, false);
+      byTab.set(p.tabId, [...(byTab.get(p.tabId) ?? []), id]);
     }
+    for (const [tabId, list] of byTab) this.released(tabId, list);
   }
 
-  /** A closed tab's questions are answered "no" so the page is not left waiting. */
   releaseForTab(tabId: string): void {
     this.release([...this.pending].filter(([, p]) => p.tabId === tabId).map(([id]) => id));
   }

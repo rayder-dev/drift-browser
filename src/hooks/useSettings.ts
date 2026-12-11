@@ -5,18 +5,12 @@ import {
   Settings,
   SettingsPatch,
   updateSettings,
-} from "../lib/tauriApi";
+} from "../lib/ipcApi";
 
-/** Sends the queued patch, then whatever queued up while it was in flight.
- *
- * Outside the hook, taking the refs it works on, because it recurses through
- * its own `finally` — as a function defined during render it was a new value
- * on every pass, which is precisely what a `useCallback` with no dependencies
- * must not close over. Up here it is one stable function, and `patch` below
- * can honestly claim to depend on nothing. */
 function flushPending(
   pending: MutableRefObject<SettingsPatch | null>,
   inFlight: MutableRefObject<boolean>,
+  onRefused: (stored: Settings) => void,
 ) {
   const next = pending.current;
   if (!next) {
@@ -25,15 +19,15 @@ function flushPending(
   }
   pending.current = null;
   inFlight.current = true;
-  void updateSettings(next).finally(() => flushPending(pending, inFlight));
+  void updateSettings(next)
+    .catch(() => getSettings().then(onRefused).catch(() => undefined))
+    .finally(() => flushPending(pending, inFlight, onRefused));
 }
 
-/** What the hook shows before Rust answers — and, exported, what a test
- * needs when it has to hand a component a complete `Settings`. Kept in step
- * with `impl Default for Settings` in src-tauri/src/settings/storage.rs. */
 export const FALLBACK_SETTINGS: Settings = {
   tabLayout: "horizontal",
   sidebarWidth: 160,
+  sidebarCollapsed: false,
   previewsEnabled: true,
   previewWidth: 300,
   autoRefreshPreviews: true,
@@ -51,7 +45,6 @@ export const FALLBACK_SETTINGS: Settings = {
   restoreLastSessionOnLaunch: true,
   searchSuggestionsEnabled: true,
   habitSuggestionsEnabled: false,
-  forceDarkWebContent: true,
   customShortcuts: {},
   homepage: "browser://newtab",
   searchEngine: "google",
@@ -79,7 +72,6 @@ export const FALLBACK_SETTINGS: Settings = {
   warnRiskyDownloads: true,
   historyRetentionDays: 0,
   indexPageText: false,
-  forceDarkFollowsTheme: false,
   siteUserAgents: {},
   minimumFontSize: 0,
   clearDataOnExit: false,
@@ -89,6 +81,7 @@ export const FALLBACK_SETTINGS: Settings = {
   translationAutoLanguages: [],
   translationNeverSites: [],
   adblockEnabled: true,
+  adblockAutoUpdate: true,
   adblockAllowlist: [],
   turboMode: false,
   downloadDir: "",
@@ -100,6 +93,7 @@ export const FALLBACK_SETTINGS: Settings = {
   focusTabOpenedFromLink: true,
   focusNewBlankTab: true,
   blockAutoplay: false,
+  touchpadGestures: true,
   ctrlTabRecentOrder: true,
   defaultZoom: 1,
   rememberZoomPerSite: false,
@@ -108,10 +102,13 @@ export const FALLBACK_SETTINGS: Settings = {
   showBookmarksBar: true,
   compactUi: false,
   genieEffect: true,
+  mascotSeason: "auto",
+  checkForUpdates: true,
   restoreWindowGeometry: true,
   windowGeometry: null,
   warnClosingMultipleTabs: true,
   restoreSessionWithoutAsking: false,
+  restoreTabsAwake: false,
   showFullUrl: true,
   selectUrlOnClick: true,
   incognitoSearchEngine: "",
@@ -122,20 +119,17 @@ export const FALLBACK_SETTINGS: Settings = {
   minTabWidth: 200,
   middleClickClosesTab: true,
   closeWindowOnLastTab: true,
+  interfaceSounds: false,
+  interfaceSoundsVolume: 60,
+  typingSounds: false,
 };
 
 export function useSettings() {
   const [settings, setSettings] = useState<Settings>(FALLBACK_SETTINGS);
-  // See `patch` below. Declared up here because the listener reads it.
   const pendingRef = useRef<SettingsPatch | null>(null);
   const inFlightRef = useRef(false);
 
   useEffect(() => {
-    // Whatever is still queued to be sent is laid back over what arrives.
-    // Rust broadcasts `settings-changed` for one patch before the next queued
-    // one goes out, so that broadcast — which knows nothing of the next — used
-    // to undo it on screen: tick two checkboxes quickly and the second flipped
-    // back for a moment, then on again.
     const withPending = (incoming: Settings): Settings =>
       pendingRef.current ? { ...incoming, ...pendingRef.current } : incoming;
 
@@ -151,25 +145,12 @@ export function useSettings() {
     };
   }, []);
 
-  // Tracks whether an `updateSettings` call is currently in flight, plus the
-  // latest patch queued behind it. Without this, a caller that patches
-  // rapidly (e.g. a Settings range slider firing on every input event while
-  // dragging) fires many concurrent `invoke("update_settings")` calls with
-  // no ordering guarantee — a later call's response can resolve *before* an
-  // earlier one's, so the earlier one's `settings-changed` broadcast lands
-  // last and stomps the newer value back to a stale one, visibly
-  // flickering/snapping the dragged value backward mid-drag. Serializing
-  // persistence calls (still updating local state optimistically and
-  // instantly on every patch, only the actual Rust round-trip is
-  // sequenced) fixes that without losing responsiveness.
   const patch = useCallback((patchValue: SettingsPatch) => {
-    // Optimistic local update — update_settings also broadcasts
-    // settings-changed, which reconciles this with the persisted result.
     setSettings((prev) => ({ ...prev, ...patchValue }));
 
     pendingRef.current = { ...pendingRef.current, ...patchValue };
     if (!inFlightRef.current) {
-      flushPending(pendingRef, inFlightRef);
+      flushPending(pendingRef, inFlightRef, (stored) => setSettings(pendingRef.current ? { ...stored, ...pendingRef.current } : stored));
     }
   }, []);
 

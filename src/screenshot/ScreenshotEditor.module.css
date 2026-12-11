@@ -28,9 +28,6 @@
   font-size: 12px;
   color: var(--accent);
   margin-right: 4px;
-  /* Appears rather than blinking into existence: these say something
-     happened a moment ago, and a message that fades up is easier to notice
-     out of the corner of the eye than one that is simply there. */
   animation: noticeIn var(--duration-base) var(--ease-out) backwards;
 }
 

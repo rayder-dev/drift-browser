@@ -1,10 +1,3 @@
-// Port of src-tauri/src/backup/archive.rs: the container the backup's files travel in. A flat,
-// length-prefixed list of (path, bytes), repeated to the end of the buffer:
-//   u16 path length (big-endian), path (UTF-8, '/' separated, relative), u32 data length (big-endian), data.
-// Every length is checked against what is left in the buffer before it is used, so a truncated file, or
-// one that claims a four-gigabyte entry, is an error rather than an allocation.
-
-/** The largest single file the archive carries, and the largest archive it reads. */
 export const MAX_FILE_BYTES = 64 * 1024 * 1024;
 export const MAX_TOTAL_BYTES = 256 * 1024 * 1024;
 

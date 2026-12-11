@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { emitTo } from "@tauri-apps/api/event";
 import { listen } from "../../lib/events";
 import { ChevronDown, Pause, Play, RotateCcw, Volume1, Volume2, VolumeX } from "lucide-react";
 import {
   AudibleTab,
   getTabMediaSettings,
+  goToTab,
   hideOverlay,
   listAudibleTabs,
   resizeOverlay,
@@ -13,37 +13,21 @@ import {
   setTabPlaying,
   setTabVolume,
   TabMediaSettings,
-} from "../../lib/tauriApi";
+} from "../../lib/ipcApi";
 import { Favicon } from "../../components/TabCard/Favicon";
 import { MEDIA_MAX_ROWS, MEDIA_PANEL_WIDTH, mediaPanelHeight } from "../../lib/mediaPanelLayout";
 
-/** How long the window takes to stretch when the controls open or close. */
 const RESIZE_MS = 160;
 import styles from "./MediaPanel.module.css";
 
 import { getUiLanguage, t } from "../../i18n";
-import { windowLabel } from "../../lib/windowLabel";
 
-/** The speeds worth having as buttons. Anything finer is a slider nobody can
- * hit accurately, and these are the steps every video player already offers. */
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 function sameRate(a: number, b: number) {
   return Math.abs(a - b) < 0.001;
 }
 
-/**
- * Speed and volume for one tab, opened from its row.
- *
- * Folded away by default: the panel's job is "what is making noise and where",
- * and putting six speed buttons and a slider on every row would bury that
- * under controls most people open this for once.
- *
- * The values are read from Rust when the row is expanded rather than listed
- * with the tabs, because `list_audible_tabs` is re-read on every audio event
- * — several times a second on a playing video — and carrying two more fields
- * through all of that to render them almost never is the wrong trade.
- */
 function MediaControls({
   tabId,
   muted,
@@ -53,8 +37,6 @@ function MediaControls({
   tabId: string;
   muted: boolean;
   onToggleMuted: () => void;
-  /** Reported upward because the "Reset" button's presence changes how tall
-   *  the panel has to be, and only the parent can resize the window. */
   onModifiedChange: (modified: boolean) => void;
 }) {
   const [settings, setSettings] = useState<TabMediaSettings | null>(null);
@@ -69,8 +51,6 @@ function MediaControls({
     };
   }, [tabId]);
 
-  // Until it arrives, show the neutral position rather than an empty row that
-  // jumps when the answer lands.
   const rate = settings?.rate ?? 1;
   const volume = settings?.volume ?? 1;
   const modified = !sameRate(rate, 1) || volume < 0.999;
@@ -81,8 +61,6 @@ function MediaControls({
 
   function chooseRate(next: number) {
     setSettings((prev) => ({ rate: next, volume: prev?.volume ?? null }));
-    // 1 is stored as "no choice", so a tab set back to normal speed stops
-    // being one the ad-skipper has to ask about — see media_control.rs.
     void setTabPlaybackRate(tabId, sameRate(next, 1) ? null : next);
   }
 
@@ -101,10 +79,6 @@ function MediaControls({
 
   return (
     <div className={styles.controls}>
-      {/* No "Speed" heading: the row is six buttons reading 0.5×…2×, which
-          says what it is more directly than a label above it could, and the
-          heading's value readout only repeated whichever segment was already
-          lit. Same for volume — the slider carries its own percentage. */}
       <div className={styles.segments} role="group" aria-label={t("Playback speed")}>
         {RATES.map((value) => {
           const active = sameRate(rate, value);
@@ -141,7 +115,6 @@ function MediaControls({
           step={0.01}
           value={volume}
           aria-label={t("Volume")}
-          // Feeds the track's fill gradient — see the stylesheet.
           style={{ ["--fill" as string]: `${volume * 100}%` }}
           onChange={(e) => chooseVolume(Number(e.target.value))}
         />
@@ -158,22 +131,9 @@ function MediaControls({
   );
 }
 
-/**
- * Every tab making sound, in one place: what is playing, which of them is
- * muted, and a way to reach the tab it is coming from.
- *
- * The list comes from Rust (`list_audible_tabs`) rather than from the tab
- * strip's own state, because this renders in the overlay webview — a
- * different document from the chrome, with no access to TabSystemContext.
- * It is re-read on every `tab-audio-changed`, which is also what a pause
- * started from here comes back as: this panel never writes down what it
- * thinks it did, so what it shows is always what the pages actually report.
- */
 export function MediaPanel() {
   const [tabs, setTabs] = useState<AudibleTab[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
-  // Whether the expanded row is showing its "Reset" button — see
-  // `mediaPanelHeight`.
   const [showsReset, setShowsReset] = useState(false);
 
   const refresh = useCallback(() => {
@@ -183,8 +143,6 @@ export function MediaPanel() {
   useEffect(() => {
     refresh();
     const unlisten = listen("tab-audio-changed", refresh);
-    // Muting from the tab strip or its menu changes the row too, and sends no
-    // audio event: the panel kept showing the tab as audible.
     const unlistenMuted = listen("tab-muted-changed", refresh);
     return () => {
       void unlisten.then((fn) => fn());
@@ -192,18 +150,10 @@ export function MediaPanel() {
     };
   }, [refresh]);
 
-  // The overlay is a real OS window sized when it opened, so expanding a row
-  // has to grow the window too. Without this the controls opened *behind* the
-  // panel's own edge: the list scrolled instead, and the volume slider sat
-  // half-clipped below the bottom border.
-  //
-  // Stepped over a few frames rather than set in one go: the window itself is
-  // what grows, and a single jump read as the controls popping in on a panel
-  // that had not made room yet. The first size is applied outright.
   const heightRef = useRef<number | null>(null);
   const frameRef = useRef(0);
   useEffect(() => {
-    const target = mediaPanelHeight(tabs.length, expanded !== null, showsReset);
+    const target = mediaPanelHeight(tabs.length, expanded !== null && tabs.some((t) => t.id === expanded), showsReset);
     const from = heightRef.current;
     cancelAnimationFrame(frameRef.current);
     if (from === null || from === target) {
@@ -225,9 +175,6 @@ export function MediaPanel() {
   }, [expanded, tabs.length, showsReset]);
 
   function togglePlaying(tab: AudibleTab) {
-    // Optimistic, then corrected by the page's own report: the round trip
-    // through the document's `pause`/`play` event is a whole frame or two,
-    // and a button that does nothing for that long reads as broken.
     setTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, playing: !tab.playing } : t)));
     void setTabPlaying(tab.id, !tab.playing).catch(refresh);
   }
@@ -267,22 +214,16 @@ export function MediaPanel() {
                 )}
               </button>
 
-              {/* The row itself goes to the tab — the reason most people open
-                  this panel is to find where a sound is coming from. */}
               <button
                 type="button"
                 className={styles.title}
                 title={tab.title || tab.url}
                 onClick={() => {
-                  // Through the chrome, which owns which tab is in front.
-                  // Calling `switch_tab` from here swapped the webviews but
-                  // left the strip, the address bar and every toolbar button
-                  // on the previous tab.
                   void hideOverlay();
-                  void emitTo(windowLabel(), "select-tab", tab.id);
+                  void goToTab(tab.id);
                 }}
               >
-                <Favicon url={tab.url} size={14} />
+                <Favicon url={tab.url} size={14} incognito={tab.incognito} />
                 <span
                   className={`${styles.titleText} ${tab.muted ? styles.titleMuted : ""}`}
                 >
@@ -290,9 +231,6 @@ export function MediaPanel() {
                 </span>
               </button>
 
-              {/* Mute stays on the row as well as inside the controls: it is
-                  the one thing people reach for without wanting to open
-                  anything, and it reads at a glance across several tabs. */}
               <button
                 type="button"
                 className={styles.control}

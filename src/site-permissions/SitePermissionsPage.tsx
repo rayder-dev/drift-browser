@@ -9,10 +9,10 @@ import {
   setPermission,
   PermissionKind,
   PermissionValue,
-} from "../lib/tauriApi";
+} from "../lib/ipcApi";
 import { KINDS } from "../lib/permissionKinds";
 import { SiteDataSection } from "./SiteDataSection";
-import styles from "./SitePermissionsPage.module.css";
+import styles from "./SitePermissionsPage.module.css";
 import { t } from "../i18n";
 
 type OriginPermissions = [string, Partial<Record<PermissionKind, PermissionValue>>];
@@ -97,7 +97,7 @@ export function SitePermissionsPage() {
               </button>
             </div>
             <div className={styles.kindGrid}>
-              {KINDS.map(({ kind, label }) => (
+              {KINDS.map(({ kind, label, askLabel }) => (
                 <div className={styles.kindRow} key={kind}>
                   <span className={styles.kindLabel}>{t(label)}</span>
                   <select
@@ -105,7 +105,7 @@ export function SitePermissionsPage() {
                     value={kinds[kind] ?? "ask"}
                     onChange={(e) => change(origin, kind, e.target.value as PermissionValue)}
                   >
-                    <option value="ask">{t("Ask")}</option>
+                    <option value="ask">{t(askLabel ?? "Ask")}</option>
                     <option value="allow">{t("Allow")}</option>
                     <option value="deny">{t("Block")}</option>
                   </select>

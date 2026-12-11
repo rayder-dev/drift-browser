@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { BookmarkCheck, BookmarkPlus, BookOpen, Minus, Plus, X } from "lucide-react";
-import { isArticleSaved, ReadingModeContent, saveArticle } from "../../lib/tauriApi";
+import { isArticleSaved, ReadingModeContent, saveArticle } from "../../lib/ipcApi";
 import { useResetOnChange } from "../../hooks/useResetOnChange";
 import { renderBlocks } from "./renderBlocks";
 import styles from "./ReadingPanel.module.css";
@@ -10,9 +10,6 @@ interface ReadingPanelProps {
   open: boolean;
   loading: boolean;
   content: ReadingModeContent | null;
-  /** The tab's own URL — not part of `content` (reader_mode.rs's extraction
-   * has no reason to know it), but `saveArticle` needs it as the saved
-   * snapshot's key. */
   url?: string;
   width: number;
   height: number;
@@ -26,11 +23,6 @@ const MAX_FONT_SCALE = 1.6;
 const FONT_SCALE_STEP = 0.1;
 
 
-// A genuine side-by-side reading pane, unlike ShortcutsPanel's floating
-// portal modal — App.tsx reserves READING_PANEL_WIDTH_PX of the content area on
-// the Rust side (see open_reading_mode/close_reading_mode) and renders this
-// directly into that reclaimed strip, so it sits beside the page rather
-// than over it.
 export function ReadingPanel({
   open,
   loading,
@@ -44,13 +36,6 @@ export function ReadingPanel({
 }: ReadingPanelProps) {
   const [saved, setSaved] = useState(false);
 
-  // Re-checks whenever the panel starts showing a different page's content
-  // (or the panel closes/reopens on the same one) rather than only once on
-  // mount — ReadingPanel stays mounted across tab switches (App.tsx always
-  // renders it, gated by `open`), so a stale `saved` flag from the
-  // previously viewed article would otherwise leak into the next one.
-  // Closed, or showing something else, means the flag from last time is not
-  // an answer about this one.
   useResetOnChange(open && url ? url : null, () => setSaved(false));
 
   useEffect(() => {

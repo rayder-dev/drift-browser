@@ -3,6 +3,7 @@
 
   var blocked = __BLOCK__;
   var gestured = false;
+  var secret = __CONTROL_TOKEN__;
 
   function wouldBeAudible(el) {
     if (el.muted) return false;
@@ -14,14 +15,16 @@
     return !blocked || gestured || !wouldBeAudible(el);
   }
 
-  ["pointerdown", "keydown", "touchstart"].forEach(function (type) {
-    document.addEventListener(
-      type,
-      function () {
-        gestured = true;
-      },
-      { capture: true, once: true }
-    );
+  var GESTURES = ["pointerdown", "keydown", "touchstart"];
+  function onGesture(e) {
+    if (!e || e.isTrusted !== true) return;
+    gestured = true;
+    GESTURES.forEach(function (type) {
+      document.removeEventListener(type, onGesture, true);
+    });
+  }
+  GESTURES.forEach(function (type) {
+    document.addEventListener(type, onGesture, true);
   });
 
   var nativePlay = HTMLMediaElement.prototype.play;
@@ -59,8 +62,6 @@
     if (root.tagName === "VIDEO" || root.tagName === "AUDIO") disarm(root);
   }
 
-  // Media routinely arrives long after load, so the document is watched
-  // rather than only read once.
   var observer = new MutationObserver(function (records) {
     if (!blocked || gestured) return;
     for (var i = 0; i < records.length; i++) {
@@ -82,15 +83,30 @@
     start();
   }
 
-  window.__driftAutoplay = {
-    setBlocked: function (next) {
-      blocked = !!next;
-      if (blocked) sweep(document);
-    },
-    // The browser's own controls count as the gesture this waits for.
-    allow: function () {
-      gestured = true;
-      observer.disconnect();
-    },
-  };
+  function setBlocked(next) {
+    blocked = !!next;
+    if (blocked) sweep(document);
+  }
+
+  Object.defineProperty(window, "__driftAutoplay", {
+    value: Object.freeze({
+      setBlocked: function (next, token) {
+        if (token === secret) setBlocked(next);
+      },
+      allow: function (token) {
+        if (token !== secret) return;
+        gestured = true;
+        observer.disconnect();
+      },
+    }),
+    writable: false,
+    enumerable: false,
+    configurable: false,
+  });
+
+  try {
+    window.__DRIFT__.core.invoke("plugin:page-bridge|autoplay_policy", {}).then(function (b) {
+      if (typeof b === "boolean") setBlocked(b);
+    }, function () {});
+  } catch (e) {}
 })();

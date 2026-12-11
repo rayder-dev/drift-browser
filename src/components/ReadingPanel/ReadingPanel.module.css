@@ -8,13 +8,6 @@
   background: var(--bg-panel);
   border-left: 1px solid var(--border);
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.08);
-  /* Slides in from the edge it is docked to rather than appearing whole.
-     The content webview is inset by this panel's width at the same moment
-     (see App.tsx), so the strip it moves into has just been cleared — the
-     motion reads as the panel taking the space that opened for it.
-     `@starting-style`, like the dialogs: the rule above is the resting
-     state and this says where it comes from. Zeroed under
-     prefers-reduced-motion by theme.css. */
   opacity: 1;
   transform: translateX(0);
   transition: opacity var(--duration-base) var(--ease-out),

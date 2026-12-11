@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Bookmark } from "./tauriApi";
+import { Bookmark } from "./ipcApi";
 import { groupBookmarksBySite, siteOf } from "./bookmarkGroups";
 
 function bookmark(url: string, createdAt: number): Bookmark {
@@ -17,8 +17,6 @@ describe("siteOf", () => {
     expect(siteOf("https://example.com/b")).toBe("example.com");
   });
 
-  /** Subdomains stay apart — see the doc comment for why this isn't
-   * collapsed to a registrable domain. */
   it("keeps different subdomains apart", () => {
     expect(siteOf("https://docs.example.com/x")).toBe("docs.example.com");
     expect(siteOf("https://example.com/x")).toBe("example.com");
@@ -43,8 +41,6 @@ describe("groupBookmarksBySite", () => {
     ]);
   });
 
-  /** The flat list was newest-first; ordering groups by their newest entry
-   * keeps that feel — a site you just bookmarked into rises to the top. */
   it("orders groups by their newest bookmark, newest first within a group", () => {
     const groups = groupBookmarksBySite([
       bookmark("https://old.test/1", 1),

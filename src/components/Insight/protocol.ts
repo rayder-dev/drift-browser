@@ -1,8 +1,3 @@
-// The parts of the Chrome DevTools Protocol the developer tools read. Only
-// the fields actually used are spelled out; the protocol sends more.
-// https://chromedevtools.github.io/devtools-protocol/
-
-/** A protocol payload nobody has spelled out a type for. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Payload = any;
 
@@ -208,7 +203,6 @@ export interface FrameTree {
   childFrames?: FrameTree[];
 }
 
-/** Chrome's own element-highlight colours. */
 export const HIGHLIGHT_CONFIG = {
   showInfo: true,
   showStyles: true,

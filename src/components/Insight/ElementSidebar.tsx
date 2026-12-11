@@ -12,7 +12,6 @@ import s from "./DevTools.module.css";
 
 type Tab = "styles" | "computed" | "layout" | "listeners" | "properties";
 
-/** Properties a child takes from its parent. */
 const INHERITED = new Set([
   "azimuth", "border-collapse", "border-spacing", "caption-side", "color", "cursor", "direction", "empty-cells",
   "font", "font-family", "font-feature-settings", "font-kerning", "font-size", "font-size-adjust", "font-stretch",
@@ -76,7 +75,6 @@ export function ElementSidebar({ session }: { session: DevtoolsSession }) {
   );
 }
 
-/** Reloads `load` whenever the node or its styles change. */
 function useNodeData<T>(session: DevtoolsSession, nodeId: number, load: () => Promise<T>): [T | null, string, () => void] {
   const version = useSignal(session.dom.stylesChanged);
   const [data, setData] = useState<T | null>(null);
@@ -99,8 +97,6 @@ function useNodeData<T>(session: DevtoolsSession, nodeId: number, load: () => Pr
   return [data, error, () => setNonce((n) => n + 1)];
 }
 
-// ---- Styles ---------------------------------------------------------------------
-
 interface Section {
   key: string;
   title: ReactNode;
@@ -111,7 +107,6 @@ interface Section {
   inherited: boolean;
 }
 
-/** Offset of a protocol (line, column) inside the style's own text. */
 function offsetInStyle(style: CssStyle, line: number, column: number): number {
   const range = style.range!;
   const text = style.cssText ?? "";
@@ -132,7 +127,7 @@ function shownProperties(style: CssStyle): CssProperty[] {
   const shorthands = (style.shorthandEntries ?? []).map((e) => e.name);
   return style.cssProperties.filter((p) => {
     if (p.range || p.disabled) return true;
-    if (style.range) return false; // implicit longhands of an editable rule
+    if (style.range) return false;
     return !shorthands.some((sh) => p.name !== sh && p.name.startsWith(`${sh}-`));
   });
 }
@@ -225,9 +220,6 @@ function StylesView({ session, nodeId }: { session: DevtoolsSession; nodeId: num
     sections: [...p.matches].reverse().map((m, i) => ruleSection(m, `pseudo${pi}-${i}`, false)),
   }));
 
-  // Which declarations lose: an earlier (more specific) section wins,
-  // `!important` beats anything without it, and nothing inherited beats
-  // what the element sets itself.
   const winners = new Map<string, { important: boolean; inherited: boolean }>();
   const overridden = new Set<CssProperty>();
   for (const section of sections) {
@@ -250,7 +242,7 @@ function StylesView({ session, nodeId }: { session: DevtoolsSession; nodeId: num
     try {
       await cdp.send("CSS.setStyleTexts", { edits: [{ styleSheetId: style.styleSheetId, range: style.range, text }] });
     } catch {
-      /* rejected: the text did not parse */
+      void 0;
     }
     reload();
   }
@@ -282,7 +274,6 @@ function StylesView({ session, nodeId }: { session: DevtoolsSession; nodeId: num
     if (!text) return;
     const withSemicolon = text.endsWith(";") ? text : `${text};`;
     if (!style.styleSheetId || !style.range) {
-      // An element with no style attribute yet.
       await session.dom.setAttributesAsText(nodeId, `style="${withSemicolon.replace(/"/g, "&quot;")}"`, "style").catch(() => {});
       reload();
       return;
@@ -306,7 +297,7 @@ function StylesView({ session, nodeId }: { session: DevtoolsSession; nodeId: num
         location: { startLine: line, startColumn: column, endLine: line, endColumn: column },
       });
     } catch {
-      /* not a valid selector */
+      void 0;
     }
     reload();
   }
@@ -473,8 +464,6 @@ function StylesView({ session, nodeId }: { session: DevtoolsSession; nodeId: num
   );
 }
 
-// ---- Computed -------------------------------------------------------------------
-
 function ComputedView({ session, nodeId }: { session: DevtoolsSession; nodeId: number }) {
   const [filter, setFilter] = useState("");
   const [all, setAll] = useState(false);
@@ -533,8 +522,6 @@ function ComputedView({ session, nodeId }: { session: DevtoolsSession; nodeId: n
   );
 }
 
-// ---- Layout: the box model --------------------------------------------------------
-
 function LayoutView({ session, nodeId, compact }: { session: DevtoolsSession; nodeId: number; compact?: boolean }) {
   const [box, error] = useNodeData(session, nodeId, async () => {
     const [{ model }, { computedStyle }] = await Promise.all([
@@ -589,8 +576,6 @@ function LayoutView({ session, nodeId, compact }: { session: DevtoolsSession; no
   return <div className={s.boxModel}>{inner}</div>;
 }
 
-// ---- Event listeners --------------------------------------------------------------
-
 interface Listener {
   type: string;
   useCapture: boolean;
@@ -614,7 +599,7 @@ function ListenersView({ session, nodeId }: { session: DevtoolsSession; nodeId: 
         const { object } = await session.cdp.send("DOM.resolveNode", { nodeId: node.id, objectGroup: "listeners" });
         targets.push({ label: session.dom.label(node), objectId: object.objectId });
       } catch {
-        /* gone */
+        void 0;
       }
     }
     if (ancestors) {
@@ -684,8 +669,6 @@ function ListenersView({ session, nodeId }: { session: DevtoolsSession; nodeId: 
     </div>
   );
 }
-
-// ---- Properties ----------------------------------------------------------------------
 
 function PropertiesView({ session, nodeId }: { session: DevtoolsSession; nodeId: number }) {
   const [object, error] = useNodeData(session, nodeId, async () => {

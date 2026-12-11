@@ -3,27 +3,32 @@ import {
   BOOKMARKS_BAR_HEIGHT_PX,
   COMPACT_ROW_TRIM_PX,
   CHROME_HEIGHT_PX,
+  SIDEBAR_COLLAPSED_WIDTH_PX,
+  TOOLBAR_HEIGHT_PX,
   chromeHeightFor,
+  sidebarInsetFor,
 } from "./chromeMetrics";
 
-/**
- * These numbers exist in two places on purpose — this file and
- * `layout_metrics` in src-tauri/src/state/browser_state.rs — because Rust
- * insets the native content webview while the chrome document lays itself
- * out independently. Any disagreement either overlaps the page or leaves a
- * transparent strip, so the arithmetic each option contributes is pinned
- * here.
- */
 describe("chromeHeightFor", () => {
   it("matches the plain horizontal total with everything shown", () => {
     expect(chromeHeightFor("horizontal")).toBe(CHROME_HEIGHT_PX);
   });
 
   it("has no chrome rows at all in vertical mode", () => {
-    // The bookmarks bar slides in over the page there instead of taking a row.
     expect(chromeHeightFor("vertical")).toBe(0);
     expect(chromeHeightFor("vertical", { showBookmarksBar: false })).toBe(0);
     expect(chromeHeightFor("vertical", { compactUi: true })).toBe(0);
+  });
+
+  it("folded vertical tabs: compact toolbar + bookmarks bar across the top, and the narrow column on the left", () => {
+    const compactRows = TOOLBAR_HEIGHT_PX + BOOKMARKS_BAR_HEIGHT_PX - 2 * COMPACT_ROW_TRIM_PX;
+    expect(chromeHeightFor("vertical", { sidebarCollapsed: true })).toBe(compactRows);
+    expect(chromeHeightFor("vertical", { sidebarCollapsed: true, showBookmarksBar: false })).toBe(TOOLBAR_HEIGHT_PX - COMPACT_ROW_TRIM_PX);
+    expect(chromeHeightFor("vertical", { sidebarCollapsed: true, compactUi: true })).toBe(compactRows);
+    expect(chromeHeightFor("horizontal", { sidebarCollapsed: true })).toBe(CHROME_HEIGHT_PX);
+    expect(sidebarInsetFor({ tabLayout: "vertical", sidebarWidth: 220, sidebarCollapsed: true })).toBe(SIDEBAR_COLLAPSED_WIDTH_PX);
+    expect(sidebarInsetFor({ tabLayout: "vertical", sidebarWidth: 220, sidebarCollapsed: false })).toBe(220);
+    expect(sidebarInsetFor({ tabLayout: "horizontal", sidebarWidth: 220, sidebarCollapsed: true })).toBe(0);
   });
 
   it("removes exactly the bookmarks bar row when it is hidden", () => {
@@ -33,7 +38,6 @@ describe("chromeHeightFor", () => {
   });
 
   it("trims every visible row in compact mode", () => {
-    // Titlebar + toolbar + bookmarks bar = three rows.
     expect(chromeHeightFor("horizontal", { compactUi: true })).toBe(
       CHROME_HEIGHT_PX - 3 * COMPACT_ROW_TRIM_PX,
     );

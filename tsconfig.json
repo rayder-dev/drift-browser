@@ -6,19 +6,20 @@
     "module": "ESNext",
     "skipLibCheck": true,
 
-    /* Bundler mode */
     "moduleResolution": "bundler",
+    "paths": {
+      "@ipc/core": ["./electron/renderer-shim/core.ts"],
+      "@ipc/event": ["./electron/renderer-shim/event.ts"],
+      "@ipc/window": ["./electron/renderer-shim/window.ts"],
+      "@ipc/webview": ["./electron/renderer-shim/webview.ts"]
+    },
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
     "jsx": "react-jsx",
-    /* `vitest/globals` supplies describe/it/expect without importing them;
-       `@testing-library/jest-dom` augments `expect` with the DOM matchers
-       the component tests use (toHaveFocus, toBeInTheDocument, …). */
     "types": ["vitest/globals", "@testing-library/jest-dom"],
 
-    /* Linting */
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,

@@ -1,19 +1,25 @@
+:global([data-seamless]) .bar {
+  background: var(--bg-app);
+  border-bottom: none;
+  transition: height var(--duration-slow) var(--ease-out);
+}
+
 .bar {
   display: flex;
+  flex: 1;
+  min-width: 0;
   align-items: center;
   gap: 4px;
   height: var(--bookmarks-bar-height);
   padding: 0 12px;
   background: var(--bg-panel);
-  border-bottom: 1px solid var(--border-soft);
+  border-bottom: 1px solid transparent;
   flex-shrink: 0;
   overflow: hidden;
   position: relative;
-  transition: var(--transition-theme);
+  transition: var(--transition-theme), height var(--duration-slow) var(--ease-out);
 }
 
-/* Compact interface: the bar is 24px (theme.css), so its chips lose their
-   vertical padding and a point of type. */
 :global([data-compact]) .chip {
   padding: 2px 8px;
   font-size: 11px;
@@ -23,8 +29,6 @@
   height: 20px;
 }
 
-/* "»" — the chips that did not fit. Pinned to the bar's right edge, over
-   the space the hidden chips would have taken. */
 .overflow {
   position: absolute;
   right: 8px;
@@ -62,10 +66,6 @@
   transition: var(--transition-theme);
 }
 
-/* The chip is a wrapper now rather than the button itself — its open and
-   remove actions are sibling buttons, so a keyboard can reach both (a
-   button nested in a button is neither valid nor focusable). This carries
-   the chip's former appearance on the open action. */
 .chipOpen {
   display: flex;
   align-items: center;
@@ -89,8 +89,6 @@
   text-overflow: ellipsis;
 }
 
-/* Stands where a favicon does on a site chip — a folder holds pages from
-   anywhere, so there is no one icon that would be honest here. */
 .chipFolderIcon {
   flex-shrink: 0;
   color: var(--text-tertiary);
@@ -112,10 +110,6 @@
   flex-shrink: 0;
 }
 
-/* Same shape and same reveal as remove — they sit next to each other, and a
-   pair of controls that behaved differently would read as two unrelated
-   things. The colour is where they part: hiding is reversible, so it takes
-   the accent rather than the destructive red. */
 .hide {
   display: flex;
   align-items: center;
@@ -137,8 +131,6 @@
   color: var(--on-accent);
 }
 
-/* `:focus-visible` alongside `:hover`, or the control renders invisible at
-   the exact moment a keyboard user has it focused. */
 .chip:hover .remove,
 .chip:hover .hide,
 .remove:focus-visible,
@@ -152,11 +144,6 @@
 }
 
 
-/* Marks whichever chip just landed here (from the address bar star,
-   Ctrl+D, or anywhere else a bookmark gets added) — a brief scale-in plus
-   an accent-tinted background that fades back to normal, so a bookmark
-   added while this bar is visible gets a visible "it landed here" cue
-   instead of just silently appearing. */
 @keyframes bookmarkChipAdded {
   0% {
     transform: scale(0.85);
@@ -181,9 +168,6 @@
   padding: 0 4px;
 }
 
-/* Folder chip: one site's bookmarks collapsed behind a single chip that
-   opens BookmarkFolderPanel. See lib/bookmarkGroups.ts for the grouping. */
-
 .chipCount {
   flex-shrink: 0;
   padding: 0 5px;
@@ -198,4 +182,37 @@
   pointer-events: none;
   flex-shrink: 0;
   color: var(--text-tertiary);
+}
+
+.saved {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 55%;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  animation: savedIn var(--duration-base) var(--ease-out) backwards;
+}
+
+.savedText {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@keyframes savedIn {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) scale(0.94);
+  }
 }

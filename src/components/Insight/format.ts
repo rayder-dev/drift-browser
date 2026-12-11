@@ -25,8 +25,6 @@ export function formatMs(ms: number | undefined): string {
   return `${(ms / 60_000).toLocaleString(lang, { maximumFractionDigits: 1 })} ${ru ? "мин" : "min"}`;
 }
 
-/** What Chrome's Network panel shows in its Name column: the last part of
- * the path, with the query, or the host for a bare origin. */
 export function urlName(url: string): string {
   if (url.startsWith("data:")) return url.slice(0, 40);
   try {
@@ -48,8 +46,6 @@ export function urlPathLine(url: string): string {
   }
 }
 
-/** `file.js:12` — a script position as a link label (lines are shown
- * one-based). */
 export function locationLabel(url: string | undefined, line: number | undefined): string {
   const name = url ? urlName(url) || url : "";
   return line !== undefined ? `${name}:${line + 1}` : name;
@@ -70,10 +66,6 @@ export async function copyText(text: string): Promise<void> {
   }
 }
 
-// ---- copying requests ------------------------------------------------------
-
-/** Headers the browser adds itself; copying them into a command would be
- * wrong (`:authority`) or misleading. */
 function copyableHeaders(r: NetRequest): [string, string][] {
   return Object.entries(r.requestHeaders).filter(([name]) => !name.startsWith(":") && name.toLowerCase() !== "content-length");
 }
@@ -122,7 +114,6 @@ function headerList(headers: Record<string, string> | undefined) {
   );
 }
 
-/** The whole log as HTTP Archive 1.2 — what "Copy all as HAR" gives. */
 export function asHar(requests: NetRequest[]): string {
   const entries = requests.map((r) => {
     const timing = r.timing;
@@ -132,7 +123,7 @@ export function asHar(requests: NetRequest[]): string {
     try {
       query = [...new URL(r.url).searchParams].map(([name, value]) => ({ name, value }));
     } catch {
-      /* not a URL with a query */
+      void 0;
     }
     const contentType = r.requestHeaders["Content-Type"] ?? r.requestHeaders["content-type"] ?? "";
     return {

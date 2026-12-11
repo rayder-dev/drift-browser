@@ -1,6 +1,15 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { looksLikeAddress, parseSuggestions, suggestUrl } from "./suggestions";
+import { decodeBody, looksLikeAddress, parseSuggestions, suggestUrl } from "./suggestions";
+
+describe("decodeBody", () => {
+  it("reads a reply in the character set it names, not always as UTF-8", () => {
+    const cp1251 = new Uint8Array([0xef, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2]);
+    expect(decodeBody(cp1251, "text/javascript; charset=windows-1251")).toBe("привет");
+    expect(decodeBody(new TextEncoder().encode("привет"), "application/json")).toBe("привет");
+    expect(decodeBody(new TextEncoder().encode("ok"), "text/plain; charset=not-a-charset")).toBe("ok");
+  });
+});
 
 describe("suggestions", () => {
   it("each engine is asked for its own suggestions, with the query encoded", () => {

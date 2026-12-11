@@ -12,7 +12,7 @@ import {
   setPluginEnabled,
   ThemeInfo,
   uninstallPlugin,
-} from "../lib/tauriApi";
+} from "../lib/ipcApi";
 import { accentAt, installedThemes, onThemesChanged, startThemeRegistry, themeForColors } from "../lib/themePacks";
 import { ThemeCard } from "./ThemeCard";
 import { ModalShell } from "../components/Modal/ModalShell";
@@ -24,7 +24,6 @@ import styles from "./PluginsPage.module.css";
 import { N_, t } from "../i18n";
 import { localizedTitle } from "../lib/usePluginUi";
 
-/** A plugin's name in the interface language (`names`), or its own `name`. */
 function pluginName(manifest: { name: string; names?: Record<string, string> }): string {
   return localizedTitle(manifest.name, manifest.names ?? {});
 }
@@ -49,7 +48,6 @@ const PERMISSION_LABELS: Record<PluginPermission, string> = {
   context_menu: N_("Add items to the right-click menu of pages"),
 };
 
-/** What an extension can read about what you do in the browser. */
 const READS_YOUR_BROWSING: PluginPermission[] = [
   "tabs",
   "tabs_snapshot",
@@ -59,8 +57,6 @@ const READS_YOUR_BROWSING: PluginPermission[] = [
   "legacy_stashes",
 ];
 
-/** Reading your browsing and reaching the network together is the one pairing
- * that lets an extension take it elsewhere: said plainly, above the list. */
 function sendsBrowsingOut(permissions: PluginPermission[]): boolean {
   return permissions.includes("network") && permissions.some((p) => READS_YOUR_BROWSING.includes(p));
 }
@@ -69,8 +65,6 @@ function permissionLines(permissions: PluginPermission[]): string[] {
   return permissions.map((p) => (PERMISSION_LABELS[p] ? t(PERMISSION_LABELS[p]) : p));
 }
 
-/** The pages of the sidebar. Same shell as Settings; a new kind of add-on is
- * one more entry here and one more branch where the page is rendered. */
 const SECTIONS = [
   {
     id: "available",
@@ -92,7 +86,6 @@ const SECTIONS = [
   },
 ];
 
-/** "1.2.0" -> [1, 2, 0]; anything that is not a version compares as 0. */
 function versionParts(v: string): number[] {
   return v
     .replace(/^v/, "")
@@ -111,8 +104,6 @@ function isNewer(offered: string, installed: string): boolean {
   return false;
 }
 
-/** The one failure worth saying in the reader's own language: it is what the
- * unauthenticated GitHub API does after 60 requests in an hour. */
 function describeCatalogueError(message: string): string {
   return message.includes("limiting requests")
     ? t("GitHub is limiting requests right now, try again later")
@@ -123,7 +114,6 @@ export function PluginsPage() {
   const { selection, customColors, setSelection, setCustomColors } = useTheme();
 
   const [section, setSection] = useState(SECTIONS[0].id);
-  // Themes installed from a folder (see lib/themePacks.ts).
   const [themes, setThemes] = useState<ThemeInfo[]>(installedThemes);
   useEffect(() => {
     startThemeRegistry();
@@ -140,9 +130,6 @@ export function PluginsPage() {
   const [plugins, setPlugins] = useState<InstalledPlugin[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Manifest awaiting the user's explicit permission confirmation before
-  // set_plugin_enabled actually grants anything — mirrors Chrome's
-  // install-time permission prompt (see PluginsState::set_enabled).
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   const [available, setAvailable] = useState<AvailablePlugin[]>([]);
@@ -152,16 +139,14 @@ export function PluginsPage() {
   const [installingRepo, setInstallingRepo] = useState<string | null>(null);
 
   function refresh() {
-    void listPlugins().then((result) => {
-      setPlugins(result);
-      setLoaded(true);
-    });
+    void listPlugins()
+      .then(setPlugins)
+      .catch((e) => setError(String(e)))
+      .finally(() => setLoaded(true));
   }
 
   useEffect(refresh, []);
 
-  // `force` skips the five-minute cache: GitHub allows 60 requests an hour
-  // without a token, so only the button asks for it.
   async function loadAvailable(force: boolean) {
     setChecking(true);
     setAvailableError(null);
@@ -208,7 +193,11 @@ export function PluginsPage() {
 
   async function handleToggle(plugin: InstalledPlugin) {
     if (plugin.enabled) {
-      await setPluginEnabled(plugin.manifest.id, false);
+      try {
+        await setPluginEnabled(plugin.manifest.id, false);
+      } catch (e) {
+        setError(String(e));
+      }
       refresh();
     } else {
       setConfirmingId(plugin.manifest.id);
@@ -228,15 +217,17 @@ export function PluginsPage() {
 
   async function handleUninstall(id: string) {
     setConfirmingId(null);
-    await uninstallPlugin(id);
+    try {
+      await uninstallPlugin(id);
+    } catch (e) {
+      setError(String(e));
+    }
     refresh();
   }
 
   const confirming = plugins.find((p) => p.manifest.id === confirmingId);
   const current = SECTIONS.find((s) => s.id === section) ?? SECTIONS[0];
 
-  // An offer is only worth a card while there is something to do with it:
-  // a plugin that is installed and up to date is already listed below.
   const offers = available.filter((item) => {
     const installed = plugins.find((p) => p.manifest.id === item.manifest.id);
     return installed === undefined || isNewer(item.manifest.version, installed.manifest.version);
@@ -356,9 +347,6 @@ export function PluginsPage() {
                           <RotateCw size={15} strokeWidth={2.25} />
                         </button>
                       )}
-                      {/* The switch is purely visual, so the checkbox carries
-                          the accessible name itself rather than relying on
-                          label text that isn't rendered anywhere. */}
                       <label className={card.toggle}>
                         <input
                           type="checkbox"

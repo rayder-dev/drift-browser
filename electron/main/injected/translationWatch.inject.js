@@ -9,21 +9,32 @@
     state.pending = true;
   }
 
-  // Coalesced rather than fired per mutation: a feed can produce hundreds of
-  // records a second, and each pass is a round trip plus inference.
   var timer = null;
   function schedule() {
     if (timer !== null) { return; }
     timer = setTimeout(function () { timer = null; markPending(); }, 800);
   }
 
+  var observer = null;
   try {
-    new MutationObserver(schedule).observe(document.body || document.documentElement, {
+    observer = new MutationObserver(schedule);
+    observer.observe(document.body || document.documentElement, {
       subtree: true, childList: true
     });
   } catch (e) { }
 
-  // Scrolling reveals blocks the first pass skipped as far off-screen.
   window.addEventListener('scroll', schedule, { passive: true });
   window.addEventListener('resize', schedule, { passive: true });
+
+  Object.defineProperty(window, '__driftTrWatchStop', {
+    configurable: true,
+    enumerable: false,
+    writable: true,
+    value: function () {
+      if (observer) { observer.disconnect(); }
+      if (timer !== null) { clearTimeout(timer); timer = null; }
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+    }
+  });
 })();

@@ -1,3 +1,13 @@
+:global([data-seamless]) .column {
+  background: var(--bg-app);
+  border-right: none;
+  transition: none;
+}
+
+:global([data-seamless]) .header {
+  border-bottom: none;
+}
+
 .column {
   display: flex;
   flex-direction: column;
@@ -8,7 +18,6 @@
   box-sizing: border-box;
 }
 
-/* A plugin's button at the far right of the header row. */
 .headerEnd {
   display: flex;
   align-items: center;
@@ -34,8 +43,6 @@
   color: var(--text-primary);
 }
 
-/* The button of a plugin whose page is the open tab: drawn like the toolbar's
-   buttons that are on. */
 .headerButton[data-active] {
   background: var(--accent-soft);
   color: var(--accent);
@@ -55,13 +62,9 @@
   height: 36px;
   flex-shrink: 0;
   padding: 0 4px;
-  /* The same hairline that sets the bottom button strip apart. Inside the 36px
-     (border-box), so it lies on the row the bookmarks bar's own bottom line
-     does when that slides in beside it. */
   border-bottom: 1px solid var(--border-soft);
 }
 
-/* WindowControls' own bottom margin lifts the buttons off the centre line. */
 div.header > * {
   margin-bottom: 0;
 }
@@ -97,8 +100,6 @@ div.header > * {
   color: var(--text-secondary);
   cursor: pointer;
   user-select: none;
-  /* opacity/scale are driven by Framer Motion (VerticalTabList.tsx) — only
-     background/color/box-shadow stay as plain CSS transitions here. */
   transition: background var(--duration-base) var(--ease-out), color var(--duration-base) var(--ease-out),
     box-shadow var(--duration-base) var(--ease-out);
 }
@@ -182,9 +183,6 @@ div.header > * {
     opacity var(--duration-fast) var(--ease-out);
 }
 
-/* `:focus-visible` is listed alongside `:hover` because the control is
-   `opacity: 0` by default — without it, the close button renders fully
-   invisible at the exact moment a keyboard user has focused it. */
 .tab:hover .closeButton,
 .tabActive .closeButton,
 .closeButton:focus-visible,

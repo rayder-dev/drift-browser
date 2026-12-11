@@ -78,7 +78,7 @@
  "The site asked browsers not to show this page this way, so Drift didn't.": "Сайт попросил браузеры не показывать эту страницу таким образом, и Drift не стал.",
  "Refused by the site": "Отказ сайта",
  "This page needs your form sent again": "Для этой страницы нужно снова отправить форму",
- "It came from a form you submitted. Trying again sends that form a second time – be careful if it was a payment or an order.": "Она получена из отправленной вами формы. Повторная попытка отправит форму ещё раз – будьте осторожны, если это был платёж или заказ.",
+ "It came from a form you submitted, and Drift does not keep what was sent. Trying again opens the address without it, so the page may come up empty. To send the form again, go back to it.": "Она получена из отправленной вами формы, а Drift не хранит то, что было отправлено. Повторная попытка откроет адрес без этих данных, и страница может оказаться пустой. Чтобы отправить форму ещё раз, вернитесь к ней.",
  "Form resubmission": "Повторная отправка формы",
  "This address isn't valid": "Неверный адрес",
  "It isn't written the way a web address should be. Check it for typos.": "Он записан не так, как должен выглядеть веб-адрес. Проверьте, нет ли опечаток.",

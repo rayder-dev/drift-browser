@@ -24,6 +24,9 @@ describe("sites", () => {
   it("hosts of one registrable domain are one site", () => {
     expect(sameSiteHosts("www.imdb.com", "images.imdb.com")).toBe(true);
     expect(sameSiteHosts("a.co.uk", "b.co.uk")).toBe(false);
+    expect(sameSiteHosts("alice.github.io", "bob.github.io")).toBe(false);
+    expect(sameSiteHosts("a.vercel.app", "b.vercel.app")).toBe(false);
+    expect(sameSiteHosts("www.alice.github.io", "api.alice.github.io")).toBe(true);
     expect(sameSiteHosts("www.imdb.com", "example.com")).toBe(false);
     expect(sameSiteHosts("localhost", "localhost")).toBe(true);
     expect(sameSiteHosts("127.0.0.1", "localhost")).toBe(false);

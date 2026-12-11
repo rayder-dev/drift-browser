@@ -93,7 +93,7 @@ describe("PermissionManager", () => {
     m.request(tab, "https://a.test", ["camera", "microphone"], false, yes.cb);
     expect(asked.map((x) => x.kind)).toEqual(["camera", "microphone"]);
     m.respond(asked[0].requestId, true, false);
-    expect(yes.got).toEqual([]); // still waiting for the microphone
+    expect(yes.got).toEqual([]);
     m.respond(asked[1].requestId, true, false);
     expect(yes.got).toEqual([true]);
 
@@ -102,7 +102,7 @@ describe("PermissionManager", () => {
     const [cam, mic] = asked.slice(2);
     m.respond(cam.requestId, false, false);
     expect(no.got).toEqual([false]);
-    m.respond(mic.requestId, true, false); // too late to matter, and must not answer twice
+    m.respond(mic.requestId, true, false);
     expect(no.got).toEqual([false]);
   });
   it("a stored refusal for one of two kinds refuses the whole request without asking", () => {
@@ -139,6 +139,35 @@ describe("PermissionManager", () => {
       Date.now = realNow;
     }
     expect(a.got).toEqual([false]);
+  });
+  it("the same question asked again while it is on screen is not stacked, and one answer settles every ask", () => {
+    const { m, asked } = setup();
+    const a = answers();
+    const b = answers();
+    m.request(tab, "https://a.test", ["camera"], false, a.cb);
+    m.request(tab, "https://a.test", ["camera"], false, b.cb);
+    m.request(tab, "https://a.test", ["camera", "microphone"], false, b.cb);
+    expect(asked.map((x) => x.kind)).toEqual(["camera", "microphone"]);
+    expect(m.pendingCount()).toBe(2);
+    m.respond(asked[0].requestId, true, false);
+    expect(a.got).toEqual([true]);
+    expect(b.got).toEqual([true]);
+    m.respond(asked[1].requestId, true, false);
+    expect(b.got).toEqual([true, true]);
+  });
+  it("another tab asking the same thing gets its own question", () => {
+    const { m, asked } = setup();
+    m.request(tab, "https://a.test", ["camera"], false, () => {});
+    m.request({ id: "t2", incognito: false }, "https://a.test", ["camera"], false, () => {});
+    expect(asked).toHaveLength(2);
+  });
+  it("a page cannot keep more than a handful of different questions open", () => {
+    const { m, asked } = setup();
+    const a = answers();
+    for (let i = 0; i < 20; i++) m.request(tab, `https://s${i}.test`, ["camera"], false, a.cb);
+    expect(asked).toHaveLength(8);
+    expect(a.got).toHaveLength(12);
+    expect(a.got.every((x) => x === false)).toBe(true);
   });
   it("answering an unknown or already answered request does nothing", () => {
     const { m, asked } = setup();

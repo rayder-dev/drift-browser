@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Info } from "lucide-react";
-import { hideOverlay, resizeOverlay } from "../../lib/tauriApi";
+import { hideOverlay, resizeOverlay } from "../../lib/ipcApi";
 import styles from "../../components/SessionRestore/CloseWindowPrompt.module.css";
 import { t } from "../../i18n";
 
@@ -9,20 +9,9 @@ export interface NoticePayload {
   message: string;
 }
 
-/**
- * A short notice with one button – "this could not be done, and why" – drawn by
- * the browser itself, over the page, in the same card as the question asked
- * when a window with several tabs is closed.
- *
- * Failures used to end in a rejected promise nobody read: a private window the
- * system's web components were too old for simply did not open, and nothing said
- * why. Here the reason is on screen, in the browser's own words and language.
- */
 export function NoticePanel({ payload }: { payload: NoticePayload }) {
   const rootRef = useRef<HTMLDivElement>(null);
 
-  // Sized before this renders, from a guess at how many lines the sentence
-  // takes; follows the real height, which differs by language.
   useLayoutEffect(() => {
     const el = rootRef.current;
     if (!el) return;

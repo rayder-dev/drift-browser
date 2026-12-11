@@ -3,10 +3,8 @@ import type { BrowserEngine } from "../engine/BrowserEngine";
 import { summarize } from "../insight/heap";
 import { bool, noArgs, record, str } from "../ipc/validate";
 
-/** A method may take this long: a big DOM.getDocument or a response body. */
 const CDP_TIMEOUT_MS = 60_000;
 const HEAP_TIMEOUT_MS = 600_000;
-/** Protocol events arrive in bursts (a page load is hundreds in a few milliseconds) and go out together. */
 const FLUSH_DELAY_MS = 16;
 const MIN_SIDE = 240;
 const MIN_BOTTOM = 120;
@@ -17,7 +15,6 @@ export interface InsightDock {
   size: number;
 }
 
-/** Where each window's Insight panel is docked; the page leaves room for it (see `insets` in index.ts). */
 export class InsightDocks {
   private readonly docks = new Map<string, InsightDock>();
   get(windowId: string): InsightDock | undefined {
@@ -27,20 +24,12 @@ export class InsightDocks {
     if (dock) this.docks.set(windowId, dock);
     else this.docks.delete(windowId);
   }
-  /** What the panel takes on one side of the window, 0 when it is closed or docked elsewhere. */
   on(windowId: string, side: DockSide): number {
     const d = this.docks.get(windowId);
     return d?.side === side ? d.size : 0;
   }
 }
 
-/**
- * The developer tools are a client of the protocol Chrome's own DevTools speak, reached through the
- * tab's debugger. The main process stays a thin pipe: the interface sends methods and names the events it
- * wants, and the protocol's own JSON goes back and forth untouched. Nothing is injected into the page.
- * Only the browser's own interface can reach these commands; a page cannot drive its own inspector.
- * Port of commands/insight.rs.
- */
 export function registerInsightCommands(engine: BrowserEngine, docks: InsightDocks): void {
   const wcOf = (id: string): WebContents => {
     const wc = engine.tabs.webContentsOf(id);
@@ -51,8 +40,6 @@ export function registerInsightCommands(engine: BrowserEngine, docks: InsightDoc
     if (!wc.debugger.isAttached()) wc.debugger.attach("1.3");
   };
   const id64 = (raw: unknown) => ({ id: str(record(raw).id, 64) });
-
-  // ---- docking ----------------------------------------------------------------------------------
 
   engine.commands.register("set_insight_panel_open", {
     allow: ["chrome"],
@@ -69,8 +56,6 @@ export function registerInsightCommands(engine: BrowserEngine, docks: InsightDoc
       engine.relayout();
     },
   });
-
-  // ---- the protocol bridge ----------------------------------------------------------------------
 
   const withTimeout = <T>(p: Promise<T>, ms: number, what: string): Promise<T> =>
     new Promise((resolve, reject) => {
@@ -94,7 +79,6 @@ export function registerInsightCommands(engine: BrowserEngine, docks: InsightDoc
     handler: (a) => send(a.id, a.method, a.params),
   });
 
-  // Events forwarded to the interface, per tab: the names it asked for, and the bursts waiting to go.
   const listeners = new Map<string, { wc: WebContents; handler: (e: unknown, method: string, params: unknown) => void }>();
   const queue = new Map<string, { method: string; params: unknown }[]>();
 
@@ -116,7 +100,7 @@ export function registerInsightCommands(engine: BrowserEngine, docks: InsightDoc
     handler: (a) => {
       const wc = wcOf(a.id);
       attach(wc);
-      forget(a.id); // replaces whatever this tab was forwarding before
+      forget(a.id);
       const handler = (_e: unknown, method: string, params: unknown) => {
         if (!a.events.has(method)) return;
         let pending = queue.get(a.id);
@@ -138,7 +122,6 @@ export function registerInsightCommands(engine: BrowserEngine, docks: InsightDoc
   });
   engine.commands.register("cdp_unlisten", { allow: ["chrome"], validate: id64, handler: (a) => forget(a.id) });
 
-  // A heap snapshot is gathered and digested here: it is far too big to cross to the interface.
   engine.commands.register("insight_heap_snapshot", {
     allow: ["chrome"],
     validate: id64,
@@ -152,7 +135,6 @@ export function registerInsightCommands(engine: BrowserEngine, docks: InsightDoc
       wc.debugger.on("message", collect);
       try {
         await send(a.id, "HeapProfiler.enable", {});
-        // The chunks arrive as events ahead of the method's own answer, so the buffer is complete when this returns.
         await send(a.id, "HeapProfiler.takeHeapSnapshot", { reportProgress: false }, HEAP_TIMEOUT_MS);
       } finally {
         if (!wc.isDestroyed()) wc.debugger.removeListener("message", collect);
@@ -161,30 +143,22 @@ export function registerInsightCommands(engine: BrowserEngine, docks: InsightDoc
     },
   });
 
-  // The engine's own DevTools, in a window of their own.
   engine.commands.register("insight_open_devtools", {
     allow: ["chrome"],
     validate: id64,
     handler: (a) => wcOf(a.id).openDevTools({ mode: "detach" }),
   });
 
-  // ---- resizing the docked panel ----------------------------------------------------------------
-
-  let resizing = false;
-  /**
-   * Follows the pointer until the button is let go. Followed from here, not from pointer events in the
-   * interface: the panel's edge borders the page, a separate native view, and the moment the pointer
-   * crosses onto it the interface hears nothing more. The cursor position has no such boundary; the end of
-   * the drag is the button release, which either view reports.
-   */
+  const resizingIn = new Set<string>();
+  engine.windows.onClosed((w) => docks.set(w.id, null));
   engine.commands.register("insight_start_resize", {
     allow: ["chrome"],
     validate: noArgs,
     handler: (_a, ctx) => {
       const win = engine.windowOf(ctx.sender);
       const dock = win && docks.get(win.id);
-      if (!win || !dock || resizing) return;
-      resizing = true;
+      if (!win || !dock || resizingIn.has(win.id)) return;
+      resizingIn.add(win.id);
       const views: WebContents[] = [win.chrome.webContents];
       const activeTab = engine.tabs.activeOf(win.id);
       const tabWc = activeTab ? engine.tabs.webContentsOf(activeTab) : undefined;
@@ -195,7 +169,7 @@ export function registerInsightCommands(engine: BrowserEngine, docks: InsightDoc
         clearInterval(timer);
         clearTimeout(giveUp);
         for (const v of views) if (!v.isDestroyed()) v.removeListener("before-mouse-event", onMouse);
-        resizing = false;
+        resizingIn.delete(win.id);
         if (!Number.isNaN(last)) win.send("insight-dock-resize-end", last);
       };
       const onMouse = (_e: unknown, mouse: { type: string }) => {
@@ -225,7 +199,6 @@ export function registerInsightCommands(engine: BrowserEngine, docks: InsightDoc
         }
       };
       const timer = setInterval(step, 16);
-      // A release the views never saw (the pointer left the window) must not leave the drag running.
       const giveUp = setTimeout(finish, 30_000);
     },
   });

@@ -3,6 +3,10 @@ import { Trash2 } from "lucide-react";
 import {
   clearSiteCookies,
   getSettings,
+  getTabBlockedCount,
+  getTabBlockedHosts,
+  listSiteCookies,
+  TrackerCount,
   listPermissions,
   hardReload,
   resizeOverlay,
@@ -10,20 +14,17 @@ import {
   updateSettings,
   PermissionKind,
   PermissionValue,
-} from "../../lib/tauriApi";
+} from "../../lib/ipcApi";
 import { KINDS } from "../../lib/permissionKinds";
 
 import { t } from "../../i18n";
 
 export interface SitePermissionsPayload {
   origin: string;
-  /** Absent when no tab is active, in which case there is nothing to reload. */
   tabId?: string | null;
+  incognito?: boolean;
 }
 
-/** Whether `entry` on the allowlist covers `host` — the rule
- * `url_policy::host_matches_list` applies in Rust: the host itself, or any
- * subdomain of it. */
 function coversHost(entry: string, host: string): boolean {
   const e = entry.trim().toLowerCase();
   return e.length > 0 && (host === e || host.endsWith(`.${e}`));
@@ -40,22 +41,13 @@ function hostnameOf(origin: string): string | null {
 export function SitePermissionsPanel({ payload }: { payload: SitePermissionsPayload }) {
   const [values, setValues] = useState<Partial<Record<PermissionKind, PermissionValue>>>({});
   const [cleared, setCleared] = useState(false);
-  // Settings::adblock_allowlist in full, not just this host's membership —
-  // toggling needs to send the whole list back (`updateSettings` patches
-  // are whole-value replacement, not per-entry), so there's nothing to gain
-  // from throwing away the rest of it after the initial fetch.
+  const [blocked, setBlocked] = useState<{ count: number; hosts: TrackerCount[] } | null>(null);
+  const [cookieCount, setCookieCount] = useState<number | null>(null);
   const [adblockAllowlist, setAdblockAllowlist] = useState<string[] | null>(null);
   const host = hostnameOf(payload.origin);
-  // Matched the way the blocker itself matches. An exact comparison showed a
-  // site allowed through its parent domain ("example.com" on the list, the
-  // page on www.example.com) as blocked, and the toggle then could not turn
-  // the exception off.
   const adsBlocked = !host || !(adblockAllowlist ?? []).some((entry) => coversHost(entry, host));
   const rootRef = useRef<HTMLDivElement>(null);
 
-  // The overlay window is sized before this renders; the panel's real height
-  // depends on the language and on which rows show, so the window follows it
-  // instead of cutting the bottom rows off.
   useLayoutEffect(() => {
     const el = rootRef.current;
     if (!el) return;
@@ -73,37 +65,54 @@ export function SitePermissionsPanel({ payload }: { payload: SitePermissionsPayl
     void getSettings().then((s) => setAdblockAllowlist(s.adblockAllowlist));
   }, []);
 
+  useEffect(() => {
+    const tabId = payload.tabId;
+    if (!tabId) return;
+    let cancelled = false;
+    void Promise.all([getTabBlockedCount(tabId), getTabBlockedHosts(tabId)])
+      .then(([count, hosts]) => {
+        if (!cancelled) setBlocked({ count, hosts: hosts.slice(0, 4) });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [payload.tabId]);
+
+  useEffect(() => {
+    const name = hostnameOf(payload.origin);
+    if (!name) return;
+    let cancelled = false;
+    void listSiteCookies(name, payload.tabId ?? undefined)
+      .then((list) => {
+        if (!cancelled) setCookieCount(list.length);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [payload.origin, payload.tabId, cleared]);
+
   function change(kind: PermissionKind, value: PermissionValue) {
     setValues((prev) => ({ ...prev, [kind]: value }));
-    void setPermission(payload.origin, kind, value);
+    void setPermission(payload.origin, kind, value, payload.tabId ?? undefined);
   }
 
   function toggleAdblock() {
-    // Not before the list has arrived: toggling an empty stand-in sent back
-    // a list of just this host, wiping every other site on it.
     if (!host || !adblockAllowlist) return;
     const next = adsBlocked
       ? [...adblockAllowlist, host]
       : adblockAllowlist.filter((entry) => !coversHost(entry, host));
     setAdblockAllowlist(next);
-    // Reload once the setting has actually landed. Both the network filter
-    // and the document-start cosmetic injection read the allowlist when a
-    // navigation begins, so the change only takes effect on the next one —
-    // reloading is what makes the toggle visibly do something, which matters
-    // most in the case it exists for: a page broken by blocking.
     void updateSettings({ adblockAllowlist: next }).then(() => {
       if (payload.tabId) void hardReload(payload.tabId);
     });
   }
 
   async function handleClearData() {
-    // The host, not the origin: this deletes the cookies filed under it one
-    // by one. The old origin-based call passed a null cookie *name* to
-    // DeleteCookies, which matches nothing — see
-    // commands::site_data::clear_site_cookies.
     const host = hostnameOf(payload.origin);
     if (!host) return;
-    await clearSiteCookies(host, true).catch((e) => console.error("clearing cookies failed:", e));
+    await clearSiteCookies(host, true, payload.tabId ?? undefined).catch((e) => console.error("clearing cookies failed:", e));
     setCleared(true);
     setTimeout(() => setCleared(false), 2000);
   }
@@ -131,7 +140,24 @@ export function SitePermissionsPanel({ payload }: { payload: SitePermissionsPayl
       >
         {payload.origin}
       </div>
-      {KINDS.map(({ kind, label }) => (
+      <div style={{ display: "flex", flexDirection: "column", gap: 3, padding: "6px 8px", borderRadius: 6, background: "var(--bg-app)", fontSize: 12 }}>
+        <div>{payload.origin.startsWith("https:") ? t("The connection is encrypted") : t("The connection is not encrypted")}</div>
+        {blocked && (
+          <div>
+            {blocked.count > 0 ? t("Blocked on this page: {0}", { 0: blocked.count }) : t("Nothing blocked on this page")}
+            {blocked.hosts.length > 0 && (
+              <div style={{ opacity: 0.65, fontSize: 11, marginTop: 1 }}>
+                {blocked.hosts.map((h) => `${h.host} (${h.count})`).join(", ")}
+              </div>
+            )}
+          </div>
+        )}
+        {cookieCount !== null && <div>{t("Cookies of this site: {0}", { 0: cookieCount })}</div>}
+      </div>
+      {payload.incognito && (
+        <div style={{ opacity: 0.7, fontSize: 11.5 }}>{t("In a private tab every site asks each time: nothing is kept for it.")}</div>
+      )}
+      {!payload.incognito && KINDS.map(({ kind, label, askLabel }) => (
         <div key={kind} style={rowStyle}>
           <span style={labelStyle}>{t(label)}</span>
           <select
@@ -147,7 +173,7 @@ export function SitePermissionsPanel({ payload }: { payload: SitePermissionsPayl
               flexShrink: 0,
             }}
           >
-            <option value="ask">{t("Ask")}</option>
+            <option value="ask">{t(askLabel ?? "Ask")}</option>
             <option value="allow">{t("Allow")}</option>
             <option value="deny">{t("Block")}</option>
           </select>
@@ -159,10 +185,6 @@ export function SitePermissionsPanel({ payload }: { payload: SitePermissionsPayl
           <input type="checkbox" checked={adsBlocked} disabled={!adblockAllowlist} onChange={toggleAdblock} style={{ flexShrink: 0 }} />
         </div>
       )}
-      {/* The recovery path for a false positive. Over-blocking looks like a
-          site that simply does not work, and the person hitting it has no
-          reason to suspect the blocker — so the fix has to be one obvious
-          click from the page itself, not a hostname typed into Settings. */}
       {host && adblockAllowlist && adsBlocked && (
         <button
           onClick={toggleAdblock}
@@ -206,8 +228,6 @@ export function SitePermissionsPanel({ payload }: { payload: SitePermissionsPayl
   );
 }
 
-/** Label and control on one line, the label wrapping rather than pushing
- * the control out of the panel. */
 const rowStyle: React.CSSProperties = {
   display: "flex",
   alignItems: "center",

@@ -1,40 +1,54 @@
-import { app } from "electron";
 import os from "node:os";
 import type { BrowserEngine } from "../engine/BrowserEngine";
+import { processSampler } from "../engine/ProcessSampler";
 import { bool, record, str } from "../ipc/validate";
 import type { Settings } from "../settings/settings";
 import type { TabFlags } from "./tabFeatures";
 
-// Port of commands/suspension.rs and suspend_tab_impl / resume_tab_impl in commands/tabs.rs:
-// putting tabs to sleep to free memory, and waking them with their scroll position and form values.
-
 const UI = ["chrome", "overlay", "internal"] as const;
-/** How long a page gets to hand over its state before the tab sleeps without it. */
 const SNAPSHOT_TIMEOUT_MS = 3000;
 const SWEEP_INTERVAL_MS = 30_000;
-/** Share of the computer's memory the tabs may use together before background tabs are put to sleep. */
 const MEMORY_PRESSURE_RATIO = 0.5;
 
-/** Script that puts a saved scroll position and form values back; anything missing from the page is skipped. */
 export function restoreScript(snapshotJson: string): string {
   let literal = "null";
   try {
     literal = JSON.stringify(JSON.parse(snapshotJson));
   } catch {
-    /* an unreadable snapshot restores nothing */
+    void 0;
   }
   return `(function () {
   var snapshot;
   try { snapshot = ${literal}; } catch (e) { return; }
   if (!snapshot) return;
   (snapshot.formValues || []).forEach(function (entry) {
-    var key = entry[0], value = entry[1], kind = entry[2];
-    var el = document.getElementsByName(key)[0] || document.getElementById(key);
+    var key = entry[0], value = entry[1], kind = entry[2], at = entry[3] || 0;
+    var el = document.getElementsByName(key)[at] || (at === 0 ? document.getElementById(key) : null);
     if (!el) return;
     if (kind === 'checked') { el.checked = !!value; } else { el.value = value; }
   });
   window.scrollTo(snapshot.scrollX || 0, snapshot.scrollY || 0);
 })();`;
+}
+
+export function samePage(saved: string, now: string): boolean {
+  try {
+    const a = new URL(saved);
+    const b = new URL(now);
+    return a.origin === b.origin && a.pathname === b.pathname;
+  } catch {
+    return false;
+  }
+}
+
+export function tabMemoryShares(pidOfTab: Map<string, number | undefined>, memoryOf: Map<number, number>): { total: number; share: Map<string, number> } {
+  const users = new Map<number, number>();
+  for (const pid of pidOfTab.values()) if (pid) users.set(pid, (users.get(pid) ?? 0) + 1);
+  let total = 0;
+  for (const pid of users.keys()) total += memoryOf.get(pid) ?? 0;
+  const share = new Map<string, number>();
+  for (const [id, pid] of pidOfTab) if (pid) share.set(id, (memoryOf.get(pid) ?? 0) / (users.get(pid) ?? 1));
+  return { total, share };
 }
 
 export interface SleepFacts {
@@ -44,11 +58,11 @@ export interface SleepFacts {
   audible: boolean;
   dirty: boolean;
   disabled: boolean;
+  floating: boolean;
 }
 
-/** Whether a tab may be put to sleep now, whatever its age: out of sight, silent, nothing unsaved, not opted out. */
 export function mayBeSuspended(t: SleepFacts): boolean {
-  return !(t.active || t.suspended || t.pinned || t.audible || t.dirty || t.disabled);
+  return !(t.active || t.suspended || t.pinned || t.audible || t.dirty || t.disabled || t.floating);
 }
 
 export function registerSuspensionCommands(engine: BrowserEngine, settings: () => Settings, flags: TabFlags): void {
@@ -58,27 +72,32 @@ export function registerSuspensionCommands(engine: BrowserEngine, settings: () =
   engine.tabs.on("activated", (id) => touch(id));
   engine.tabs.on("closed", (id) => lastActive.delete(id));
 
+  const onScreen = (windowId: string, id: string): boolean => {
+    const w = engine.windows.get(windowId);
+    if (!w) return false;
+    return w.visibleViews().some((v) => engine.tabs.tabOf(v.webContents)?.id === id);
+  };
+
   const factsOf = (id: string): SleepFacts => {
     const wc = engine.tabs.webContentsOf(id);
     const windowId = engine.tabs.windowIdOf(id);
     const a = flags.audio.get(id);
     return {
-      active: !!windowId && engine.tabs.activeOf(windowId) === id,
+      active: !!windowId && (engine.tabs.activeOf(windowId) === id || onScreen(windowId, id)),
       suspended: engine.tabs.isSuspended(id),
       pinned: flags.pinned.has(id),
       audible: !!wc && !wc.isDestroyed() && (wc.isCurrentlyAudible() || a?.playing === true),
       dirty: flags.dirty.has(id),
       disabled: flags.suspensionDisabled.has(id),
+      floating: a?.floating === true,
     };
   };
 
-  /** Asks the page for its scroll and form state and waits for the answer (or gives up), then puts the tab to sleep. */
-  const suspendNow = async (id: string): Promise<void> => {
+  const suspendOnce = async (id: string): Promise<void> => {
     const f = factsOf(id);
     if (f.active || f.suspended) return;
     const wc = engine.tabs.webContentsOf(id);
     if (!wc || wc.isDestroyed()) return;
-    // A page that has not been put back yet has nothing new to say: keep what it was woken with.
     if (waking.has(id) || loaded.has(id)) {
       waking.delete(id);
       loaded.delete(id);
@@ -93,28 +112,36 @@ export function registerSuspensionCommands(engine: BrowserEngine, settings: () =
       });
     });
     flags.snapshots.delete(id);
+    savedFrom.set(id, wc.getURL());
+    void wc.executeJavaScript("window.__driftSuspension && window.__driftSuspension.capture()").catch(() => flags.snapshotWaiters.get(id)?.());
     try {
-      await wc.executeJavaScript("window.__driftSuspension && window.__driftSuspension.capture()");
       await answered;
-    } catch {
-      /* a page that cannot answer (an error page, a PDF) sleeps without its state */
     } finally {
       flags.snapshotWaiters.delete(id);
     }
-    // The person may have gone to the tab while it was answering.
     if (engine.tabs.get(id) && !factsOf(id).active) engine.tabs.suspend(id);
   };
 
-  // A woken page gets its scroll position and form values back once it has loaded. A page that is not
-  // on screen has no size to scroll in, so it waits until the person goes to the tab.
+  const sleeping = new Map<string, Promise<void>>();
+  const suspendNow = (id: string): Promise<void> => {
+    const running = sleeping.get(id);
+    if (running) return running;
+    const job = suspendOnce(id).finally(() => sleeping.delete(id));
+    sleeping.set(id, job);
+    return job;
+  };
+
   const waking = new Set<string>();
   const loaded = new Set<string>();
+  const savedFrom = new Map<string, string>();
   const restoreNow = (id: string) => {
     const wc = engine.tabs.webContentsOf(id);
     const snapshot = flags.snapshots.get(id);
+    const from = savedFrom.get(id);
     loaded.delete(id);
     flags.snapshots.delete(id);
-    if (snapshot && wc && !wc.isDestroyed()) void wc.executeJavaScript(restoreScript(snapshot)).catch(() => undefined);
+    savedFrom.delete(id);
+    if (snapshot && from && wc && !wc.isDestroyed() && samePage(from, wc.getURL())) void wc.executeJavaScript(restoreScript(snapshot)).catch(() => undefined);
   };
   const isActive = (id: string) => {
     const windowId = engine.tabs.windowIdOf(id);
@@ -124,7 +151,6 @@ export function registerSuspensionCommands(engine: BrowserEngine, settings: () =
   engine.tabs.on("loading", (id, _w, loading) => {
     if (loading || !waking.has(id)) return;
     const wc = engine.tabs.webContentsOf(id);
-    // The blank page the scripts are installed on stops loading too; the real one is what gets the state back.
     if (!wc || wc.isDestroyed() || wc.getURL() === "about:blank" || wc.getURL() === "") return;
     waking.delete(id);
     if (isActive(id)) restoreNow(id);
@@ -133,6 +159,7 @@ export function registerSuspensionCommands(engine: BrowserEngine, settings: () =
   engine.tabs.on("closed", (id) => {
     waking.delete(id);
     loaded.delete(id);
+    savedFrom.delete(id);
   });
   engine.tabs.on("activated", (id) => {
     if (loaded.has(id)) setTimeout(() => restoreNow(id), 150).unref();
@@ -152,7 +179,7 @@ export function registerSuspensionCommands(engine: BrowserEngine, settings: () =
     validate: (raw) => ({ id: str(record(raw).id, 64) }),
     handler: (a) => {
       if (!engine.tabs.get(a.id)) throw new Error("tab not found");
-      engine.tabs.resume(a.id);
+      if (!engine.tabs.resume(a.id)) throw new Error("could not wake the tab");
     },
   });
   engine.commands.register("set_tab_suspension_disabled", {
@@ -170,7 +197,6 @@ export function registerSuspensionCommands(engine: BrowserEngine, settings: () =
     },
   });
 
-  // Every half minute: tabs idle for too long, then tabs to release if the browser uses too much memory.
   const candidates = () => engine.tabs.all().filter((t) => mayBeSuspended(factsOf(t.id)));
   const sweep = async () => {
     const s = settings();
@@ -180,17 +206,15 @@ export function registerSuspensionCommands(engine: BrowserEngine, settings: () =
     }
     if (s.suspendUnderMemoryPressure) {
       const threshold = os.totalmem() * MEMORY_PRESSURE_RATIO;
-      const metrics = new Map(app.getAppMetrics().map((m) => [m.pid, m.memory.workingSetSize * 1024]));
-      const pidOf = (id: string) => engine.tabs.webContentsOf(id)?.getOSProcessId();
-      const pids = new Set(engine.tabs.all().flatMap((t) => pidOf(t.id) ?? []));
-      let total = 0;
-      for (const pid of pids) total += metrics.get(pid) ?? 0;
+      const metrics = new Map(processSampler.sample().map((m) => [m.pid, m.memoryBytes]));
+      const pidOfTab = new Map(engine.tabs.all().map((t) => [t.id, engine.tabs.webContentsOf(t.id)?.getOSProcessId()] as const));
+      const { total: inUse, share } = tabMemoryShares(pidOfTab, metrics);
+      let total = inUse;
       if (total > threshold) {
         for (const t of candidates().sort((a, b) => (lastActive.get(a.id) ?? 0) - (lastActive.get(b.id) ?? 0))) {
           if (total <= threshold) break;
-          const pid = pidOf(t.id);
           await suspendNow(t.id);
-          if (pid && engine.tabs.isSuspended(t.id)) total -= metrics.get(pid) ?? 0;
+          if (engine.tabs.isSuspended(t.id)) total -= share.get(t.id) ?? 0;
         }
       }
     }

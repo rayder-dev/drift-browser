@@ -1,23 +1,16 @@
 import { useEffect, useRef } from "react";
 import { listen } from "../lib/events";
 
-/** Something let go over the browser's interface — see
- * src-tauri/src/chrome_drop.rs. `x`/`y` are in physical pixels. */
 export interface ChromeDropPayload {
   x: number;
   y: number;
-  /** `file:` addresses of dropped files, which the browser will open. */
   files: string[];
-  /** A link's address, when a link was dragged. */
   url: string | null;
   text: string | null;
 }
 
 export type DropTarget = { kind: "tab"; tabId: string } | { kind: "address" } | { kind: "strip" };
 
-/** The addresses a drop asks to open, in order. A dragged link goes where
- * it points; dragged text is read as the address bar reads it — an address,
- * or else a search. */
 export function dropDestinations(payload: ChromeDropPayload, resolve: (text: string) => string): string[] {
   if (payload.files.length > 0) return payload.files;
   if (payload.url) return [payload.url];
@@ -25,7 +18,6 @@ export function dropDestinations(payload: ChromeDropPayload, resolve: (text: str
   return text ? [resolve(text)] : [];
 }
 
-/** What sits under (`x`, `y`) in CSS pixels, if it takes drops. */
 export function dropTargetAt(x: number, y: number): { target: DropTarget; element: HTMLElement } | null {
   const hit = document.elementFromPoint(x, y);
   if (!hit) return null;
@@ -38,13 +30,6 @@ export function dropTargetAt(x: number, y: number): { target: DropTarget; elemen
   return null;
 }
 
-/**
- * Drops onto the tab strip and the address bar: onto a tab, it opens there;
- * onto the address bar, in the tab in front; onto the strip around the
- * tabs, in a new tab. Every further file after the first opens in a tab of
- * its own. While something is held over a target, the target is marked
- * with `data-drop-hover` (styled in globals.css).
- */
 export function useChromeDrop(
   onDrop: (target: DropTarget, destinations: string[]) => void,
   resolve: (text: string) => string,
@@ -75,9 +60,6 @@ export function useChromeDrop(
       const destinations = dropDestinations(e.payload, handlers.current.resolve);
       if (destinations.length > 0) handlers.current.onDrop(hit.target, destinations);
     });
-    // The interface's own images and links are not things to drag: a tab's
-    // favicon dropped onto the next tab would open the icon there. Text
-    // selected in a box (the address bar) still drags, into a page or back.
     const refuseDrag = (e: DragEvent) => {
       if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) e.preventDefault();
     };

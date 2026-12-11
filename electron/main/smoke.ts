@@ -11,7 +11,6 @@ import { testPicks } from "./lib/dialogs";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Deterministic content so a downloaded file can be checked byte for byte. */
 const fixtureBytes = (size: number) => Buffer.from(Array.from({ length: size }, (_, i) => (i * 31 + 7) & 255));
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 
@@ -22,7 +21,6 @@ interface Fixture {
 
 const seenHeaders = new Map<string, Record<string, string | string[] | undefined>>();
 
-/** A tiny HTTP server: /fast.bin, /slow.bin (Range, throttled), /setup.exe, /fake.zip (HTML pretending to be a file). */
 function startFixtureServer(size: number): Promise<Fixture> {
   const body = fixtureBytes(size);
   const server = http.createServer((req, res) => {
@@ -41,9 +39,7 @@ function startFixtureServer(size: number): Promise<Fixture> {
       return void res.end("<html><body>denied</body></html>");
     }
     if (name.startsWith("seen/")) {
-      // Remembers the headers of the last request to each path, to check what the browser sent.
       seenHeaders.set(name, { ...req.headers });
-      // SameSite=None so the engine itself would send it to another site: only the browser's rule stops it.
       res.writeHead(200, { "Content-Type": "image/gif", "Access-Control-Allow-Origin": "*", "Set-Cookie": "fixture=1; Path=/; SameSite=None; Secure" });
       return void res.end(Buffer.from("R0lGODlhAQABAAAAACw=", "base64"));
     }
@@ -52,7 +48,6 @@ function startFixtureServer(size: number): Promise<Fixture> {
       return void res.end(JSON.stringify(Object.fromEntries(seenHeaders)));
     }
     if (name === "cross.html") {
-      // Loads a picture from the other name of this same server: a different site to the browser.
       const host = (req.headers.host ?? "").startsWith("127.0.0.1") ? "localhost" : "127.0.0.1";
       const port = (req.headers.host ?? "").split(":")[1];
       res.writeHead(200, { "Content-Type": "text/html", "Set-Cookie": "first=1; Path=/" });
@@ -63,7 +58,6 @@ function startFixtureServer(size: number): Promise<Fixture> {
       return void res.end('<html><head><title>tall page</title></head><body style="margin:0"><div style="height:3000px;background:linear-gradient(red,blue)"></div></body></html>');
     }
     if (name === "ads.html") {
-      // A picture from another site (the smoke rules block "localhost") and an element the rules hide.
       const host = (req.headers.host ?? "").startsWith("127.0.0.1") ? "localhost" : "127.0.0.1";
       const port = (req.headers.host ?? "").split(":")[1];
       res.writeHead(200, { "Content-Type": "text/html" });
@@ -75,6 +69,29 @@ function startFixtureServer(size: number): Promise<Fixture> {
       return void res.end(
         `<html><head><title>An article</title><link rel="alternate" type="application/rss+xml" href="/feed.xml" title="All posts"><link rel="alternate" hreflang="de" href="/de"></head>` +
           `<body><nav>menu links</nav><article><h1>Big headline</h1>${para("Zanzibar tombstones first")}${para("second paragraph")}</article></body></html>`,
+      );
+    }
+    if (name === "opener.html") {
+      res.writeHead(200, { "Content-Type": "text/html" });
+      return void res.end('<html><head><title>waiting</title></head><body><script>addEventListener("message", (e) => { document.title = "got:" + e.data; });</script></body></html>');
+    }
+    if (name === "child.html") {
+      res.writeHead(200, { "Content-Type": "text/html" });
+      return void res.end('<html><body><script>if (window.opener) window.opener.postMessage("hello", "*"); else document.title = "no opener";</script></body></html>');
+    }
+    if (name === "store.html") {
+      res.writeHead(200, { "Content-Type": "text/html" });
+      return void res.end(
+        `<html><head><title>store</title></head><body><script>
+        if (location.search === "?set") {
+          localStorage.setItem("k", "x".repeat(100000));
+          const r = indexedDB.open("smoke", 1);
+          r.onupgradeneeded = () => r.result.createObjectStore("s");
+          r.onsuccess = () => { const t = r.result.transaction("s", "readwrite"); t.objectStore("s").put("y".repeat(300000), "big"); t.oncomplete = () => { document.title = "stored"; }; };
+        } else {
+          document.title = localStorage.getItem("k") ? "has data" : "empty";
+        }
+        </script></body></html>`,
       );
     }
     if (name === "perm.html") {
@@ -159,7 +176,6 @@ async function downloadChecks(ctx: {
     await until(async () => (await list()).filter((d) => d.state === "completed").length >= 2);
     rec("a second file of the same name is numbered, not overwritten", fs.existsSync(path.join(dir, "fast (1).bin")));
 
-    // Pause and resume.
     tabWc.downloadURL(server.url("slow.bin"));
     await until(async () => ((await find("slow.bin"))?.receivedBytes ?? 0) > 100_000);
     const slow = (await find("slow.bin"))!;
@@ -175,19 +191,16 @@ async function downloadChecks(ctx: {
     rec("resume carries on and completes", slowDone);
     rec("a paused-and-resumed file is byte-identical", slowDone && sha(fs.readFileSync(finished.path)) === sha(fixtureBytes(size)));
 
-    // Progress events reached the page.
     const evs = await ctx.events();
     rec("download-progress events reach the UI", evs.some((e) => e.event === "download-progress" && typeof e.payload.receivedBytes === "number"));
     rec("downloads-changed events reach the UI", evs.some((e) => e.event === "downloads-changed"));
 
-    // Cancel.
     tabWc.downloadURL(server.url("slow.bin"));
     await until(async () => (await list()).some((d) => d.state === "inProgress" && d.receivedBytes > 0));
     const running = (await list()).find((d) => d.state === "inProgress")!;
     await call("cancel_download", { id: running.id });
     rec("cancel ends a running download as cancelled", await until(async () => (await list()).find((d) => d.id === running.id)?.state === "cancelled"));
 
-    // Risky and fake files.
     tabWc.downloadURL(server.url("setup.exe"));
     await until(async () => (await find("setup.exe"))?.state === "completed");
     rec("a program download is flagged as a program", (await find("setup.exe"))?.risk === "program");
@@ -195,7 +208,6 @@ async function downloadChecks(ctx: {
     const fake = await until(async () => (await find("fake.zip"))?.state === "failed");
     rec("an HTML page posing as a file fails as html_response and is deleted", fake && (await find("fake.zip"))?.error === "html_response" && !fs.existsSync(path.join(dir, "fake.zip")));
 
-    // Housekeeping.
     const target = (await find("setup.exe"))!;
     await rejects("revealing a path that was not downloaded is refused", call("show_download_in_folder", { path: path.join(dir, "..", "x") }));
     await call("remove_download", { id: target.id });
@@ -211,10 +223,6 @@ async function downloadChecks(ctx: {
   }
 }
 
-/**
- * Development aid (DRIFT_SHOT=<folder>): lets the real UI start up, then saves a picture of the
- * window and the console errors it printed, to see what is still missing without clicking around.
- */
 export async function runShot(engine: BrowserEngine, win: DriftWindow, outDir: string): Promise<void> {
   fs.mkdirSync(outDir, { recursive: true });
   const wc = win.chrome.webContents;
@@ -234,10 +242,6 @@ export async function runShot(engine: BrowserEngine, win: DriftWindow, outDir: s
   app.exit(0);
 }
 
-/**
- * A walk through every page the browser has, with a picture and the console errors of each. Run with
- * DRIFT_TOUR=<folder>; the folder gets <page>.png, <page>.txt and a summary.
- */
 export async function runTour(engine: BrowserEngine, win: DriftWindow, outDir: string): Promise<void> {
   fs.mkdirSync(outDir, { recursive: true });
   const chrome = win.chrome.webContents;
@@ -247,6 +251,10 @@ export async function runTour(engine: BrowserEngine, win: DriftWindow, outDir: s
     if (e.level === "error" || e.level === "warning") chromeMessages.push(`${e.level}: ${e.message}`.slice(0, 400));
   });
   await sleep(6000);
+  if (process.env.DRIFT_PATCH) {
+    await call("update_settings", { patch: JSON.parse(process.env.DRIFT_PATCH) });
+    await sleep(1500);
+  }
   fs.writeFileSync(path.join(outDir, "00-chrome.png"), (await chrome.capturePage()).toPNG());
   const summary: string[] = [];
   const pages = ["newtab", "settings", "history", "bookmarks", "downloads", "plugins", "adblock-stats", "permissions", "saved-articles", "hidden", "screenshot"];
@@ -261,8 +269,14 @@ export async function runTour(engine: BrowserEngine, win: DriftWindow, outDir: s
     wc.on("render-process-gone", (_e, d) => messages.push(`GONE ${d.reason}`));
     wc.reload();
     await sleep(3500);
+    await call("switch_tab", { id: tab.id });
+    await sleep(500);
     const name = `${String(n++).padStart(2, "0")}-${page}`;
-    fs.writeFileSync(path.join(outDir, `${name}.png`), (await wc.capturePage()).toPNG());
+    try {
+      fs.writeFileSync(path.join(outDir, `${name}.png`), (await wc.capturePage()).toPNG());
+    } catch (e) {
+      messages.push(`no picture: ${(e as Error).message}`);
+    }
     const text = (await wc.executeJavaScript("document.body ? document.body.innerText.slice(0, 600) : ''").catch(() => "")) as string;
     fs.writeFileSync(path.join(outDir, `${name}.txt`), `${messages.join("\n")}\n---\n${text}`);
     summary.push(`${page}: ${messages.length} console problems, ${text.trim().length} chars of text`);
@@ -274,10 +288,6 @@ export async function runTour(engine: BrowserEngine, win: DriftWindow, outDir: s
   app.exit(0);
 }
 
-/**
- * Clicks every button of the browser's own interface, one after another, over a real web page, and takes
- * a picture of what opened. Run with DRIFT_CLICKS=<folder>.
- */
 export async function runClicks(engine: BrowserEngine, win: DriftWindow, outDir: string): Promise<void> {
   fs.mkdirSync(outDir, { recursive: true });
   const chrome = win.chrome.webContents;
@@ -289,14 +299,176 @@ export async function runClicks(engine: BrowserEngine, win: DriftWindow, outDir:
     });
   watch(chrome, "chrome");
   await sleep(6000);
-  await call("create_tab", { url: "https://example.com/" });
-  await sleep(5000);
+  if (process.env.DRIFT_PATCH) {
+    await call("update_settings", { patch: JSON.parse(process.env.DRIFT_PATCH) });
+    await sleep(1500);
+  }
+  const firstTab = (await call("create_tab", { url: process.env.DRIFT_TAB_URL ?? "https://example.com/" })) as TabInfo;
+  await sleep(Number(process.env.DRIFT_TAB_WAIT ?? 5000));
+  if (process.env.DRIFT_TAB_EVAL) {
+    const twc = engine.tabs.webContentsOf(firstTab.id);
+    if (twc) {
+      console.log("TABEVAL", JSON.stringify(await twc.executeJavaScript(process.env.DRIFT_TAB_EVAL).catch((e: Error) => `error: ${e.message}`)));
+      fs.writeFileSync(path.join(outDir, "tab.png"), (await twc.capturePage()).toPNG());
+    }
+  }
+  if (process.env.DRIFT_TAB_KEYS) {
+    const pageNow = () => {
+      const front = engine.tabs.activeOf(win.id);
+      return (front && engine.tabs.webContentsOf(front)) || engine.tabs.webContentsOf(firstTab.id);
+    };
+    const focused = (): [string, Electron.WebContents | undefined] => {
+      const ov = win.overlay?.webContents;
+      if (ov && !ov.isDestroyed() && ov.isFocused()) return ["overlay", ov];
+      if (chrome.isFocused()) return ["chrome", chrome];
+      const p = pageNow();
+      return [p?.isFocused() ? "page" : "page?", p];
+    };
+    const state = () => {
+      const front = engine.tabs.activeOf(win.id);
+      return `split=${win.isSplit ? win.visibleViews().map((v) => `${v.getBounds().x}+${v.getBounds().width}`).join("|") : "no"} wins=${engine.windows.all().length} tabs=${engine.tabs.list(win.id).length} front=${front ? engine.tabs.get(front)?.url : "-"} overlay=${win.overlayKind ?? "-"} focus=${focused()[0]}`;
+    };
+    pageNow()?.focus();
+    await sleep(300);
+    console.log("KEYS start: " + state());
+    for (const combo of process.env.DRIFT_TAB_KEYS.split(";")) {
+      const parts = combo.split("+");
+      const keyCode = parts.pop()!;
+      const modifiers = parts.map((m) => (m === "ctrl" ? "control" : m)) as ("control" | "shift" | "alt")[];
+      const fwc = focused()[1];
+      if (!fwc) break;
+      fwc.sendInputEvent({ type: "keyDown", keyCode, modifiers });
+      if (modifiers.length === 0 && (keyCode.length === 1 || keyCode === "Space")) fwc.sendInputEvent({ type: "char", keyCode: keyCode === "Space" ? " " : keyCode });
+      fwc.sendInputEvent({ type: "keyUp", keyCode, modifiers });
+      await sleep(1800);
+      const strip = (await chrome
+        .executeJavaScript(`Array.from(document.querySelectorAll('[data-tab-id]')).map((e) => e.getAttribute('data-tab-id'))`)
+        .catch(() => [])) as string[];
+      const order = strip.map((id) => (engine.tabs.get(id)?.url ?? "?").replace(/^https?:\/\/|^browser:\/\//, "").slice(0, 14)).join(",");
+      console.log(`KEYS after ${combo}: ${state()} strip=[${order}]`);
+      if (process.env.DRIFT_KEY_SHOTS) fs.writeFileSync(path.join(outDir, `key-${combo.replace(/[^a-z0-9]+/gi, "_")}.png`), (await chrome.capturePage()).toPNG());
+    }
+  }
   const shot = async (name: string) => {
     fs.writeFileSync(path.join(outDir, `${name}-chrome.png`), (await chrome.capturePage()).toPNG());
     const ov = win.overlay?.webContents;
     if (ov && !ov.isDestroyed() && win.overlayKind !== null) fs.writeFileSync(path.join(outDir, `${name}-overlay.png`), (await ov.capturePage()).toPNG());
   };
-  // Every clickable thing in the chrome, by what it says about itself.
+  if (process.env.DRIFT_EVAL) {
+    await chrome.executeJavaScript(process.env.DRIFT_EVAL);
+    await sleep(Number(process.env.DRIFT_EVAL_WAIT ?? 1500));
+    await shot("eval");
+    if (process.env.DRIFT_OVERLAY_ITEM) {
+      const ov = win.overlay?.webContents;
+      const items = ov
+        ? ((await ov.executeJavaScript(`Array.from(document.querySelectorAll('button, [role=menuitem], [role=menuitemcheckbox]')).map((b) => (b.textContent || b.getAttribute('aria-label') || '').trim()).filter(Boolean)`)) as string[])
+        : [];
+      console.log(`OVERLAY ${win.overlayKind ?? "-"} items: ${items.join(" | ")}`);
+      const pressed = ov
+        ? await ov.executeJavaScript(`(() => { const el = Array.from(document.querySelectorAll('button, [role=menuitem], [role=menuitemcheckbox]')).find((b) => (b.textContent || b.getAttribute('aria-label') || '').trim() === ${JSON.stringify(process.env.DRIFT_OVERLAY_ITEM)}); if (!el) return false; el.click(); return true; })()`)
+        : false;
+      await sleep(2000);
+      const strip = (await chrome.executeJavaScript(`Array.from(document.querySelectorAll('[data-tab-id]')).map((e) => e.getAttribute('data-tab-id'))`)) as string[];
+      const front = engine.tabs.activeOf(win.id);
+      console.log(
+        `OVERLAY pressed=${pressed} overlay=${win.overlayKind ?? "-"} strip=[${strip.map((id) => `${id === front ? "*" : ""}${(engine.tabs.get(id)?.url ?? "?").replace(/^https?:\/\/|^browser:\/\//, "").slice(0, 14)}`).join(",")}] muted=${engine.tabs.list(win.id).filter((t) => engine.tabs.webContentsOf(t.id)?.isAudioMuted()).length}`,
+      );
+      await shot("item");
+    }
+    if (process.env.DRIFT_BOUNDS) {
+      const views = (engine.tabs as unknown as { tabs: Map<string, { view: { getBounds(): unknown; getVisible?(): boolean }; info: { title: string } }> }).tabs;
+      const active = engine.tabs.activeOf(win.id);
+      for (const [id, rec] of views) console.log("EVALBOUNDS", id === active ? "ACTIVE" : "      ", rec.info.title, JSON.stringify(rec.view.getBounds()), "visible=" + String(rec.view.getVisible?.()));
+    }
+  }
+  if (process.env.DRIFT_AREA) {
+    const [x1, y1, x2, y2] = process.env.DRIFT_AREA.split(",").map(Number);
+    const layer = win.overlay?.webContents;
+    if (!layer || win.overlayKind !== "screenshot-area") throw new Error("the area layer is not open: " + win.overlayKind);
+    layer.sendInputEvent({ type: "mouseMove", x: x1, y: y1 });
+    layer.sendInputEvent({ type: "mouseDown", x: x1, y: y1, button: "left", clickCount: 1 });
+    for (let i = 1; i <= 8; i++) {
+      layer.sendInputEvent({ type: "mouseMove", x: Math.round(x1 + ((x2 - x1) * i) / 8), y: Math.round(y1 + ((y2 - y1) * i) / 8), button: "left" });
+      await sleep(40);
+    }
+    layer.sendInputEvent({ type: "mouseUp", x: x2, y: y2, button: "left", clickCount: 1 });
+    await sleep(3500);
+    console.log("AREA tabs: " + engine.tabs.list(win.id).map((t) => t.url).join(" | ") + " layer=" + String(win.overlayKind));
+    const taken = (await call("take_pending_screenshot")) as string | null;
+    console.log("AREA pending picture: " + (taken ? taken.length + " chars" : "none"));
+    if (taken) {
+      const { nativeImage } = await import("electron");
+      const img = nativeImage.createFromDataURL(taken);
+      console.log("AREA picture size: " + JSON.stringify(img.getSize()));
+      fs.writeFileSync(path.join(outDir, "area.png"), img.toPNG());
+    }
+  }
+  if (process.env.DRIFT_NEWTAB_GO) {
+    const tab = engine.tabs.list(win.id).find((t) => t.url.startsWith("browser://newtab"));
+    const wc = tab && engine.tabs.webContentsOf(tab.id);
+    if (!tab || !wc) throw new Error("no New Tab page open");
+    void wc.executeJavaScript(`window.__drift.invoke("navigate_own_tab", { url: ${JSON.stringify(process.env.DRIFT_NEWTAB_GO)} })`).catch(() => undefined);
+    await sleep(4000);
+    console.log(`NEWTAB moved to ${engine.tabs.get(tab.id)?.url}`);
+  }
+  if (process.env.DRIFT_DRAG) {
+    const parts = process.env.DRIFT_DRAG.split(",").map(Number);
+    const [fromX, fromY, toX] = parts;
+    const toY = parts.length > 3 ? parts[3] : fromY;
+    const dbg = chrome.debugger;
+    if (!dbg.isAttached()) dbg.attach("1.3");
+    const mouse = (type: string, x: number, y: number, buttons: number) =>
+      dbg.sendCommand("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" && !buttons ? "none" : "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1 });
+    await mouse("mouseMoved", fromX, fromY, 0);
+    await mouse("mousePressed", fromX, fromY, 1);
+    await mouse("mouseMoved", fromX + 3, fromY + 1, 1);
+    await mouse("mouseMoved", fromX + 8, fromY + 3, 1);
+    for (let i = 1; i <= 14; i++) {
+      await mouse("mouseMoved", Math.round(fromX + ((toX - fromX) * i) / 14), Math.round(fromY + ((toY - fromY) * i) / 14), 1);
+      await sleep(60);
+    }
+    await mouse("mouseReleased", toX, toY, 0);
+    await sleep(1500);
+    console.log(`DRAG width now ${JSON.stringify(await call("get_settings").then((s) => (s as { sidebarWidth: number }).sidebarWidth))} tab at x=${JSON.stringify(((await call("get_tab_bounds").catch(() => null)) as unknown) ?? "n/a")}`);
+    await shot("drag");
+    if (process.env.DRIFT_BOUNDS) {
+      const views = (engine.tabs as unknown as { tabs: Map<string, { view: { getBounds(): unknown; webContents: { isDestroyed(): boolean } }; info: { title: string } }> }).tabs;
+      for (const [id, rec] of views) console.log("BOUNDS", id, rec.info.title, JSON.stringify(rec.view.getBounds()));
+      console.log("PAGE", JSON.stringify(win.pageBounds()));
+    }
+  }
+  if (process.env.DRIFT_SEQ) {
+    const dbg = chrome.debugger;
+    if (!dbg.isAttached()) dbg.attach("1.3");
+    const click = async (x: number, y: number) => {
+      await dbg.sendCommand("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none", buttons: 0 });
+      await dbg.sendCommand("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+      await dbg.sendCommand("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 });
+    };
+    const report = (label: string) => {
+      const recs = (engine.tabs as unknown as { tabs: Map<string, { view: unknown; info: { title: string } }> }).tabs;
+      const attached = new Set(win.base.contentView.children);
+      const onScreen = [...recs.values()].filter((r) => attached.has(r.view as never)).map((r) => { const v = r.view as unknown as { getVisible(): boolean; getBounds(): { width: number; height: number }; webContents: { isLoading(): boolean; getURL(): string } }; const b = v.getBounds(); return r.info.title + " vis=" + v.getVisible() + " " + b.width + "x" + b.height + " loading=" + v.webContents.isLoading() + " " + v.webContents.getURL().slice(0, 40); });
+      const front = engine.tabs.activeOf(win.id);
+      console.log("SEQ " + label + ": front=" + (recs.get(front ?? "")?.info.title ?? front) + " | on screen=" + JSON.stringify(onScreen));
+    };
+    report("start");
+    for (const step of process.env.DRIFT_SEQ.split(";")) {
+      if (step.startsWith("detach")) {
+        const tab = engine.tabs.list(win.id)[Number(step.slice(6))];
+        await call("detach_tab", { id: tab.id, x: 300, y: 300 });
+        await sleep(2500);
+        report("after " + step);
+        for (const w of engine.windows.all()) console.log("WIN " + w.label + " tabs=" + engine.tabs.list(w.id).map((t) => t.title).join("|") + " children=" + w.base.contentView.children.length + " split=" + w.isSplit);
+        continue;
+      }
+      const [x, y] = step.split(",").map(Number);
+      await click(x, y);
+      await sleep(700);
+      report("after click " + step);
+    }
+    await shot("seq");
+  }
   const buttons = (await chrome.executeJavaScript(`
     Array.from(document.querySelectorAll('button, [role=button], a[href]'))
       .map((el, i) => ({ i, label: (el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || '').trim().slice(0, 50), rect: el.getBoundingClientRect().toJSON() }))
@@ -305,8 +477,6 @@ export async function runClicks(engine: BrowserEngine, win: DriftWindow, outDir:
   fs.writeFileSync(path.join(outDir, "buttons.json"), JSON.stringify(buttons, null, 2));
   console.log(`CLICKS: ${buttons.length} buttons found`);
   let n = 0;
-  // One control per run (DRIFT_CLICK_INDEX): the interface keeps its own picture of the tabs, so every
-  // control is tried from a fresh start, as a person would find it.
   const wanted = process.env.DRIFT_CLICK_INDEX === undefined ? -1 : Number(process.env.DRIFT_CLICK_INDEX);
   const tried = buttons.filter((b) => !/^(закрыть|close)/i.test(b.label) && !(b.rect.y < 44 && b.rect.x > 1000));
   if (wanted < 0) {
@@ -329,7 +499,6 @@ export async function runClicks(engine: BrowserEngine, win: DriftWindow, outDir:
   app.exit(0);
 }
 
-/** Phase 2 smoke test: the security rules and the tab engine, end to end. Run with DRIFT_SMOKE=1. */
 export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise<void> {
   const results: { name: string; ok: boolean; detail: string }[] = [];
   const rec = (name: string, ok: boolean, detail = "") => {
@@ -350,10 +519,8 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
 
   try {
     rec("chrome page has the bridge", (await chrome.executeJavaScript("typeof window.__drift")) === "object");
-    // Collect every event the chrome page receives, to check what the engine tells the UI.
     await chrome.executeJavaScript("window.__ev = []; window.__drift.onEvent((e) => window.__ev.push(e)); 0");
 
-    // The real UI may open its own first tab on startup; count relative to what is there.
     await sleep(2000);
     const base = engine.tabs.list(win.id).length;
     const tab = (await call("create_tab", { url: "https://example.com" })) as TabInfo;
@@ -393,11 +560,11 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("private tab uses a non-persistent session", !pses.isPersistent() && pses !== wc.session, `persistent=${pses.isPersistent()}`);
     rec("regular tabs share one session", wc.session === swc2.session);
 
-    // Settings: defaults, limits, lockstep and tolerance for bad input.
     const s0 = (await call("get_settings")) as Record<string, unknown>;
     rec("get_settings returns the defaults", s0.sidebarWidth === 160 && s0.searchEngine === "google" && s0.startupMode === "restore-session", JSON.stringify([s0.sidebarWidth, s0.searchEngine, s0.startupMode]));
-    const s1 = (await call("update_settings", { patch: { sidebarWidth: 99999, previewAnimationSpeedMs: -5, suspendAfterMinutes: 0 } })) as Record<string, unknown>;
-    rec("numeric settings are clamped", s1.sidebarWidth === 480 && s1.previewAnimationSpeedMs === 0 && s1.suspendAfterMinutes === 1, JSON.stringify([s1.sidebarWidth, s1.previewAnimationSpeedMs, s1.suspendAfterMinutes]));
+    const s1 = (await call("update_settings", { patch: { sidebarWidth: 99999, previewAnimationSpeedMs: -5, defaultZoom: 3, minimumFontSize: 24, previewWidth: 160, suspendAfterMinutes: 0 } })) as Record<string, unknown>;
+    rec("numeric settings are clamped", s1.sidebarWidth === 480 && s1.suspendAfterMinutes === 1, JSON.stringify([s1.sidebarWidth, s1.suspendAfterMinutes]));
+    rec("the fixed settings (preview size and speed, zoom, minimum text) ignore a patch", s1.previewWidth === 300 && s1.previewAnimationSpeedMs === 400 && s1.defaultZoom === 1 && s1.minimumFontSize === 0, JSON.stringify([s1.previewWidth, s1.previewAnimationSpeedMs, s1.defaultZoom, s1.minimumFontSize]));
     const s2 = (await call("update_settings", { patch: { sidebarWidth: "wide", notASetting: 1, adblockEnabled: "yes", httpsOnlyAllowlist: ["https://WWW.Example.com:8080/a?b"] } })) as Record<string, unknown>;
     rec("wrongly typed and unknown settings are ignored", s2.sidebarWidth === 480 && s2.adblockEnabled === true && !("notASetting" in s2));
     rec("host lists are normalised", JSON.stringify(s2.httpsOnlyAllowlist) === '["example.com"]', JSON.stringify(s2.httpsOnlyAllowlist));
@@ -406,7 +573,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("old 'never' close-button value reads as hover; unknown engine falls back", s3.tabCloseButton === "hover" && s3.searchEngine === "google");
     rec("get_ui_language answers en or ru", ["en", "ru"].includes((await call("get_ui_language")) as string));
 
-    // Profiles (switching restarts the app, so only the safe paths are exercised here).
     const profs = (await call("list_profiles")) as { id: string; name: string }[];
     rec("one default profile to start with", profs.length === 1 && profs[0].id === "default" && (await call("get_active_profile")) === "default");
     const made = (await call("create_profile", { name: "Work" })) as { id: string };
@@ -418,7 +584,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     await rejects("switch to an unknown profile refused", call("switch_profile", { id: "nope" }));
     rec("no avatar yet", (await call("get_profile_avatar", { id: "default" })) === null);
 
-    // Bookmarks and the hidden lock.
     type Bm = { url: string; title: string; hidden: boolean; folderId: string | null };
     await call("add_bookmark", { url: "https://a.test/?utm_source=x", title: "A" });
     const bms = (await call("add_bookmark", { url: "https://a.test/", title: "A again" })) as Bm[];
@@ -437,21 +602,19 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("reset removes the hidden items and the password", ((await call("get_bookmarks")) as Bm[]).length === 0 && JSON.stringify(await call("get_hidden_lock_status")) === '{"enabled":false,"unlocked":true}');
     await rejects("a folder needs a name", call("create_bookmark_folder", { name: "  ", hidden: false }));
 
-    // Page scripts and the page-to-browser bridge.
     await call("switch_tab", { id: tab.id });
     await sleep(300);
     rec("the find script is in the page before it runs", (await wc.executeJavaScript("typeof window.__driftFind")) === "object");
     rec("the raw bridge channel is not left on the page", (await wc.executeJavaScript("typeof window.__driftReport")) === "undefined");
-    rec("the bridge objects are not enumerable on the page", (await wc.executeJavaScript("Object.keys(window).filter(k => ['__TAURI__','__TAURI_INTERNALS__','__driftReply','__driftBridgeReady'].includes(k)).join(',')")) === "");
+    rec("the bridge objects are not enumerable on the page", (await wc.executeJavaScript("Object.keys(window).filter(k => ['__DRIFT__','__driftReply','__driftBridgeReady'].includes(k)).join(',')")) === "");
     const evMark = ((await chrome.executeJavaScript("window.__ev")) as Ev[]).length;
-    await wc.executeJavaScript("window.__TAURI__.core.invoke('plugin:page-bridge|report_tab_audio', { playing: true, everPlayed: true })");
+    await wc.executeJavaScript("window.__DRIFT__.core.invoke('plugin:page-bridge|report_tab_audio', { playing: true, everPlayed: true })");
     await sleep(300);
     const audioEv = ((await chrome.executeJavaScript("window.__ev")) as Ev[]).slice(evMark).find((e) => e.event === "tab-audio-changed");
     rec("a page reports its audio through the bridge", audioEv?.payload.playing === true && audioEv?.payload.id === tab.id);
-    rec("the bridge answers a request the page waits for", (await wc.executeJavaScript("window.__TAURI__.core.invoke('plugin:page-bridge|no_such_command').then(() => 'answered')")) === "answered");
+    rec("the bridge answers a request the page waits for", (await wc.executeJavaScript("window.__DRIFT__.core.invoke('plugin:page-bridge|no_such_command').then(() => 'answered')")) === "answered");
     rec("a media-playing tab shows in the audible list", ((await call("list_audible_tabs")) as { id: string; playing: boolean }[]).some((t) => t.id === tab.id && t.playing));
 
-    // A page's own dialogs and sign-in request are shown by the browser, not the system.
     {
       const evs = async () => (await chrome.executeJavaScript("window.__ev")) as Ev[];
       const waitDialog = async (from: number) => {
@@ -479,13 +642,11 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       await call("answer_page_dialog", { id: (await waitDialog(mark))!.id, accept: true });
       rec("confirm() returns true when accepted", (await confirmed2) === true);
 
-      // Electron cannot do prompt(); the page gets "cancelled" instead of an exception.
       rec("prompt() answers null instead of throwing (Electron has no prompt)", (await wc.executeJavaScript("(function(){ try { return prompt('name?', 'dflt'); } catch (e) { return 'threw'; } })()")) === null);
       await rejects("a dialog id must be a number", call("answer_page_dialog", { id: "1", accept: true }));
       await call("answer_page_dialog", { id: 987654, accept: true });
       rec("answering an unknown dialog is harmless", true);
 
-      // HTTP sign-in.
       const authSrv = await startFixtureServer(10);
       mark = (await evs()).length;
       const authTab = (await call("create_tab", { url: authSrv.url("auth") })) as TabInfo;
@@ -498,7 +659,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       authSrv.close();
     }
 
-    // Zoom, mute, pin, find, reload.
     await call("set_zoom", { id: tab.id, factor: 1.5 });
     rec("set_zoom changes the page zoom and is remembered", wc.getZoomFactor() === 1.5 && (await call("get_zoom", { id: tab.id })) === 1.5);
     await sleep(200);
@@ -532,7 +692,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     await sleep(600);
     rec("request_thumbnail sends a picture of the tab", ((await chrome.executeJavaScript("window.__ev")) as Ev[]).some((e) => e.event === "tab-thumbnail" && String(e.payload.dataUrl).startsWith("data:image/jpeg")));
 
-    // Closed tabs, windows.
     const spare = (await call("create_tab", { url: "https://example.org" })) as TabInfo;
     await sleep(2500);
     await call("close_tab", { id: spare.id });
@@ -567,7 +726,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("save_window_geometry stores where the window is", !!geo && geo.width > 100);
     await call("set_tab_pinned", { id: tab.id, pinned: false });
 
-    // Cookies and "Clear browsing data".
     {
       type Ck = { name: string; value: string; domain: string; path: string; expires: number | null; secure: boolean; httpOnly: boolean };
       const base = { path: "/", expires: null, secure: false, httpOnly: false };
@@ -594,7 +752,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       rec("clearing cache and site data for the last hour runs without error", true);
     }
 
-    // Site permissions: asked, answered, remembered, and never remembered for a private tab.
     {
       const srv = await startFixtureServer(10);
       const origin = new URL(srv.url("perm.html")).origin;
@@ -611,7 +768,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       const ptab = (await call("create_tab", { url: srv.url("perm.html") })) as TabInfo;
       await sleep(2000);
       const pwc = engine.tabs.webContentsOf(ptab.id)!;
-      // Electron has no "ask" state to show a page: until decided, a site sees "denied" (but can still ask).
       rec("nothing is allowed before a decision", (await pwc.executeJavaScript("Notification.permission")) !== "granted");
 
       let mark = (await evs()).length;
@@ -628,7 +784,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       rec("changing the decision to allow takes effect at once", (await pwc.executeJavaScript("Notification.permission")) === "granted");
       rec("list_permissions and list_all_permissions show it", (await call("list_permissions", { origin })) !== null && ((await call("list_all_permissions")) as [string, unknown][]).some(([o]) => o === origin));
 
-      // A private tab never uses the stored decision and never stores its own.
       const ptabPrivate = (await call("create_tab", { url: srv.url("perm.html"), incognito: true })) as TabInfo;
       await sleep(2000);
       const prvWc = engine.tabs.webContentsOf(ptabPrivate.id)!;
@@ -650,11 +805,9 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       await rejects("an unknown permission kind is refused", call("get_permission", { origin, kind: "telepathy" }));
       await rejects("an unknown value is refused", call("set_permission", { origin, kind: "camera", value: "maybe" }));
 
-      // What the browser puts on the wire: identity, opt-out signals, third-party cookies and referrer.
       await call("update_settings", { patch: { sendGpc: true, sendDnt: true, blockThirdPartyCookies: true, referrerProtectionEnabled: true, turboMode: false } });
       const wire = (await call("create_tab", { url: srv.url("cross.html") })) as TabInfo;
       await sleep(2500);
-      // The first visit stores the cookies; the second is the one whose requests are checked.
       seenHeaders.clear();
       await engine.tabs.webContentsOf(wire.id)!.reload();
       await sleep(2500);
@@ -674,7 +827,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       const seen2 = await (await fetch(srv.url("headers.json"))).json() as Record<string, Record<string, string>>;
       rec("with the setting off, third-party requests carry their cookie again", String(seen2["seen/third.gif"]?.["cookie"] ?? "").includes("fixture=1"), String(seen2["seen/third.gif"]?.["cookie"]));
       await call("update_settings", { patch: { blockThirdPartyCookies: true } });
-      // Turbo mode: no pictures.
       await call("update_settings", { patch: { turboMode: true } });
       seenHeaders.clear();
       await engine.tabs.webContentsOf(wire.id)!.reload();
@@ -682,14 +834,12 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       const seen3 = await (await fetch(srv.url("headers.json"))).json() as Record<string, unknown>;
       rec("turbo mode loads no pictures", !("seen/third.gif" in seen3));
       await call("update_settings", { patch: { turboMode: false } });
-      // Tracking parameters are cut from an address that is opened.
       await call("update_settings", { patch: { stripTrackingParams: true } });
       await engine.tabs.navigate(wire.id, srv.url("tall.html") + "?utm_source=x&keep=1&fbclid=y");
       await sleep(2000);
       rec("tracking parameters are cut from the address that opens", engine.tabs.webContentsOf(wire.id)!.getURL().endsWith("tall.html?keep=1"), engine.tabs.webContentsOf(wire.id)!.getURL());
       await call("close_tab", { id: wire.id });
 
-      // Ad blocking: the third-party picture never leaves, the marked elements are hidden, the badge counts.
       await call("update_settings", { patch: { adblockEnabled: true, adblockAllowlist: [] } });
       const adTab = (await call("create_tab", { url: srv.url("ads.html") })) as TabInfo;
       await sleep(2500);
@@ -703,14 +853,12 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       rec("an element a class rule hides is hidden", (await display("a1")) === "none", String(await display("a1")));
       rec("an element an id rule hides is hidden", (await display("smoke-ad-id")) === "none");
       rec("an ordinary element stays", (await display("plain")) !== "none");
-      // The page-side privacy scripts are in the page.
       const flags = (await adWc.executeJavaScript(
-        "JSON.stringify({gpc:navigator.globalPrivacyControl,dnt:navigator.doNotTrack,dark:typeof (window.__driftForceDark||{}).toggleSite,fp:typeof (window.__driftFingerprint||{}).setEnabled,rtc:typeof (window.__driftWebrtc||{}).setEnabled,ap:typeof (window.__driftAutoplay||{}).setBlocked})",
+        "JSON.stringify({gpc:navigator.globalPrivacyControl,dnt:navigator.doNotTrack,fp:typeof (window.__driftFingerprint||{}).setEnabled,rtc:typeof (window.__driftWebrtc||{}).setEnabled,ap:typeof (window.__driftAutoplay||{}).setBlocked})",
       )) as string;
       const f = JSON.parse(flags) as Record<string, unknown>;
       rec("the page sees the opt-out signals (GPC and Do Not Track)", f.gpc === true && f.dnt === "1", flags);
-      rec("the dark mode, fingerprint, WebRTC and autoplay scripts are in the page", f.dark === "function" && f.fp === "function" && f.rtc === "function" && f.ap === "function", flags);
-      // Allowing ads on the site brings everything back.
+      rec("the fingerprint, WebRTC and autoplay scripts are in the page", f.fp === "function" && f.rtc === "function" && f.ap === "function", flags);
       await call("update_settings", { patch: { adblockAllowlist: ["127.0.0.1"] } });
       seenHeaders.clear();
       await adWc.reload();
@@ -728,7 +876,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       rec("clear_adblock_stats empties the counters", Number(await call("get_blocked_count")) === 0 && ((await call("get_adblock_site_stats")) as unknown[]).length === 0);
       await call("close_tab", { id: adTab.id });
 
-      // Putting a tab to sleep and waking it: the page goes, the tab stays, scroll position comes back.
       const sleeper = (await call("create_tab", { url: srv.url("tall.html") })) as TabInfo;
       await sleep(2000);
       await engine.tabs.webContentsOf(sleeper.id)!.executeJavaScript("window.scrollTo(0, 700)");
@@ -751,7 +898,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       await call("close_tab", { id: born.id });
       await call("close_tab", { id: other.id });
       await call("close_tab", { id: sleeper.id });
-      // Speed and volume of a tab's media are remembered per tab.
       const mtab = (await call("create_tab", { url: srv.url("perm.html") })) as TabInfo;
       await sleep(1500);
       await call("set_tab_volume", { id: mtab.id, volume: 0.4 });
@@ -763,7 +909,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       rec("giving them back to the page clears the entry", ((await call("get_tab_media_settings", { id: mtab.id })) as { rate: unknown; volume: unknown }).rate === null);
       await call("close_tab", { id: mtab.id });
 
-      // Reading mode, saved articles, feed discovery and the page-text index on an article page.
       await call("update_settings", { patch: { indexPageText: true } });
       const art = (await call("create_tab", { url: srv.url("article.html") })) as TabInfo;
       await sleep(3500);
@@ -793,14 +938,12 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       await call("close_reading_mode");
       const afterBounds = engine.windows.get(engine.tabs.windowIdOf(art.id)!)!.pageBounds();
       rec("closing the panel gives the width back", afterBounds.width > readingBounds.width, `${afterBounds.width} vs ${readingBounds.width}`);
-      // An extraction nobody asked for is refused.
       rmark = (await evs()).length;
-      await engine.tabs.webContentsOf(art.id)!.executeJavaScript(`window.__TAURI__.core.invoke("plugin:page-bridge|reading_mode_extract",{title:"x",siteName:"y",blocks:[]}).catch(function(){})`);
+      await engine.tabs.webContentsOf(art.id)!.executeJavaScript(`window.__DRIFT__.core.invoke("plugin:page-bridge|reading_mode_extract",{title:"x",siteName:"y",blocks:[]}).catch(function(){})`);
       await sleep(500);
       rec("an article a page sends unasked never reaches the panel", !(await evs()).slice(rmark).some((e) => e.event === "reading-mode-content"));
       await call("close_tab", { id: art.id });
 
-      // Pictures and themes the person hands the browser. The file dialog is answered by the test.
       const art2 = fs.mkdtempSync(path.join(os.tmpdir(), "drift-art-"));
       const png = path.join(art2, "pic.png");
       fs.writeFileSync(png, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]));
@@ -844,7 +987,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       await call("set_page_theme", { palette: { bgApp: "#17181c", bgPanel: "#26282e", text: "#ecedef", textSecondary: "#9ba0aa", border: "#35373d", accent: "#6c87f5", onAccent: "#ffffff" } });
       await rejects("a palette colour that could escape the stylesheet is refused", call("set_page_theme", { palette: { bgApp: "red; } body{display:none", bgPanel: "#26282e", text: "#ecedef", textSecondary: "#9ba0aa", border: "#35373d", accent: "#6c87f5", onAccent: "#ffffff" } }));
 
-      // Split view: two pages side by side, then back to one.
       const splitA = (await call("create_tab", { url: srv.url("perm.html") })) as TabInfo;
       const splitB = (await call("create_tab", { url: srv.url("tall.html") })) as TabInfo;
       await sleep(1500);
@@ -856,7 +998,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       await call("close_tab", { id: splitA.id });
       await call("close_tab", { id: splitB.id });
 
-      // The launch password: set, wrong, right, changed, cleared.
       rec("no launch password to begin with", JSON.stringify(await call("get_app_lock_status")) === JSON.stringify({ enabled: false, unlocked: true }) || ((await call("get_app_lock_status")) as { enabled: boolean }).enabled === false);
       await call("set_app_lock_password", { next: "open sesame" });
       const locked = (await call("get_app_lock_status")) as { enabled: boolean; unlocked: boolean };
@@ -867,7 +1008,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       await call("set_app_lock_password", { current: "open sesame", next: "" });
       rec("clearing it turns the lock off", ((await call("get_app_lock_status")) as { enabled: boolean }).enabled === false);
 
-      // The encrypted backup: write one, look inside it, refuse a stranger, restore it.
       const backupFile = path.join(art2, "mine.driftbackup");
       const sum = (await call("profile_backup_summary")) as { files: number; bytes: number };
       rec("the backup summary counts files", sum.files > 0 && sum.bytes > 0, JSON.stringify(sum));
@@ -890,7 +1030,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       testPicks.save = undefined;
       testPicks.file = undefined;
 
-      // A site in a window of its own, and its desktop shortcut (written to a throwaway "desktop").
       const fakeDesktop = fs.mkdtempSync(path.join(os.tmpdir(), "drift-desktop-"));
       app.setPath("desktop", fakeDesktop);
       const lnk = (await call("create_site_app_shortcut", { url: srv.url("perm.html"), title: "Smoke: a site" })) as string;
@@ -913,7 +1052,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       rec("the app window shows the site, with no bridge to the browser", !!appWc && appWc.getURL() === srv.url("perm.html") && (await appWc.executeJavaScript("typeof window.__drift")) === "undefined");
       appWindow?.close();
 
-      // Background budgets: a rule that says "always" slows a background tab's timers; coming back restores them.
       await call("update_settings", { patch: { tabBudgetEnabled: true, tabBudgetRules: [{ host: "127.0.0.1", policy: "always", cpuPercent: null, memoryMb: null, throttleWithAudio: true }] } });
       const keptRule = ((await call("get_settings")) as { tabBudgetRules: { policy: string; throttleWithAudio: boolean }[] }).tabBudgetRules[0];
       rec("a budget rule keeps its policy and audio choice", keptRule?.policy === "always" && keptRule.throttleWithAudio === true, JSON.stringify(keptRule));
@@ -934,7 +1072,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       await call("close_tab", { id: slowTab.id });
       await call("close_tab", { id: frontTab.id });
 
-      // Developer tools: the protocol bridge, a heap summary, and the docked panel making room.
       const dev = (await call("create_tab", { url: srv.url("perm.html") })) as TabInfo;
       await sleep(1800);
       const sum2 = (await call("cdp_send", { id: dev.id, method: "Runtime.evaluate", params: { expression: "6*7", returnByValue: true } })) as { result: { value: number } };
@@ -963,7 +1100,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       rec("closing the panel gives the room back", devWin.pageBounds().width === widthBefore);
       await call("close_tab", { id: dev.id });
 
-      // Screenshots of a tall page: one picture, and the page in screen-high tiles.
       const tall = (await call("create_tab", { url: srv.url("tall.html") })) as TabInfo;
       await sleep(2500);
       const shot = (await call("capture_screenshot", { id: tall.id })) as string;
@@ -982,8 +1118,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       await call("close_tab", { id: tall.id });
       await call("close_tab", { id: ptab.id });
       await call("close_tab", { id: ptabPrivate.id });
-      // The real UI keeps a queue of prompts and shows the next when one closes. These were answered
-      // by command rather than in the panel, so close what it shows until it has nothing left.
       for (let i = 0; i < 10; i++) {
         await call("hide_overlay");
         await sleep(300);
@@ -992,10 +1126,8 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
       srv.close();
     }
 
-    // Downloads, against a local server that supports Range and can be slow enough to pause.
     await downloadChecks({ engine, call, rec, rejects, tabWc: wc, events: () => chrome.executeJavaScript("window.__ev") as Promise<Ev[]> });
 
-    // Navigation events and history. Tabs visited example.com (regular and private) and example.org.
     type Ev = { event: string; payload: Record<string, unknown> };
     const events = (await chrome.executeJavaScript("window.__ev")) as Ev[];
     const named = (name: string) => events.filter((e) => e.event === name);
@@ -1012,7 +1144,6 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("removing an unknown visit answers false", (await call("remove_history_visit", { url: "https://x.test/", visitedAt: 1 })) === false);
     await call("clear_history");
 
-    // The overlay: opens over the page, resizes, closes, and a click on the page closes it.
     const evBefore = ((await chrome.executeJavaScript("window.__ev")) as Ev[]).length;
     await call("show_overlay", { kind: "tab-menu", left: 10, top: 50, width: 200, height: 300, payload: { id: "x" } });
     const ov = win.overlay!;
@@ -1025,17 +1156,16 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     await call("show_overlay", { kind: "tab-menu", left: 400, top: 50, width: 200, height: 300 });
     await call("resize_overlay", { width: 260, height: 300, growLeft: true });
     rec("growLeft keeps the right edge in place", ov.getBounds().x + ov.getBounds().width === 600 && ov.getBounds().width === 260, JSON.stringify(ov.getBounds()));
-    // Close to the left edge it stops at the 8 px margin rather than leaving the window.
     await call("show_overlay", { kind: "tab-menu", left: 10, top: 50, width: 200, height: 300 });
     await call("resize_overlay", { width: 400, height: 300, growLeft: true });
     rec("growLeft never goes past the left margin", ov.getBounds().x === 8, JSON.stringify(ov.getBounds()));
     const winH = win.base.getContentBounds().height;
     await call("resize_overlay", { width: 400, height: 300, top: winH - 100 });
     rec("a panel that would run past the bottom moves up instead of being cut off", ov.getBounds().y + ov.getBounds().height <= winH - 8 && ov.getBounds().y >= 8, JSON.stringify(ov.getBounds()));
-    engine.tabs.emit("pageFocused", win.id);
+    engine.tabs.emit("pageFocused", win.id, "no-such-tab");
     rec("a click on the page closes a menu", !ov.getVisible() && win.overlayKind === null);
     await call("show_overlay", { kind: "find", left: 10, top: 50, width: 300, height: 50 });
-    engine.tabs.emit("pageFocused", win.id);
+    engine.tabs.emit("pageFocused", win.id, "no-such-tab");
     rec("a find bar stays open when the page is clicked", ov.getVisible() && win.overlayKind === "find");
     await call("hide_overlay");
     rec("hide_overlay hides it", !ov.getVisible());
@@ -1043,9 +1173,7 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("overlay-closed reaches the UI", ((await chrome.executeJavaScript("window.__ev")) as Ev[]).slice(evBefore).some((e) => e.event === "overlay-closed"));
     await rejects("overlay size must be numbers", call("show_overlay", { kind: "x", left: "a", top: 0, width: 1, height: 1 }));
 
-    // Address-bar suggestions from history and bookmarks (web suggestions off so the test needs no network).
     await call("update_settings", { patch: { searchSuggestionsEnabled: false } });
-    // Earlier checks cleared history; one fresh visit gives the suggestions something to match.
     const visit = (await call("create_tab", { url: "https://example.com" })) as TabInfo;
     await sleep(2500);
     await call("close_tab", { id: visit.id });
@@ -1062,7 +1190,65 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
     rec("a page shows once in suggestions however often it was visited", sd.size === ((await call("get_suggestions", { query: "example", tabId: null })) as Sg).history.length);
     await call("remove_bookmark", { url: "https://suggest.test/page" });
 
-    // "Clear browsing data" for history: a range keeps older visits, everything empties it.
+    {
+      const { BrowserWindow } = await import("electron");
+      const live = await startFixtureServer(10);
+      const opener = (await call("create_tab", { url: live.url("opener.html") })) as TabInfo;
+      await sleep(2500);
+      const owc = engine.tabs.webContentsOf(opener.id)!;
+      const tabsBefore = engine.tabs.list(win.id).length;
+      const popupsBefore = BrowserWindow.getAllWindows().length;
+      await owc.executeJavaScript(`window.open(${JSON.stringify(live.url("child.html"))}, "signin", "width=420,height=360"); 0`, true);
+      await sleep(2500);
+      const popups = BrowserWindow.getAllWindows();
+      rec(
+        "a popup the page sized opens as a window of its own, not a tab",
+        popups.length === popupsBefore + 1 && engine.tabs.list(win.id).length === tabsBefore,
+        `windows ${popupsBefore}->${popups.length}, tabs ${tabsBefore}->${engine.tabs.list(win.id).length}`,
+      );
+      const answered = (await owc.executeJavaScript("document.title")) as string;
+      rec("the popup answers the page that opened it (window.opener)", answered === "got:hello", answered);
+      await owc.executeJavaScript(`window.open(${JSON.stringify(live.url("perm.html"))}); 0`, true);
+      await sleep(1500);
+      rec("window.open with no features is a tab", engine.tabs.list(win.id).length === tabsBefore + 1, `tabs ${engine.tabs.list(win.id).length}`);
+      await call("update_settings", { patch: { focusTabOpenedFromLink: false } });
+      const front = engine.tabs.activeOf(win.id);
+      await owc.executeJavaScript(`window.open(${JSON.stringify(live.url("tall.html"))}); 0`, true);
+      await sleep(1500);
+      rec(
+        "with 'switch to tabs opened from a link' off, a link's tab opens behind",
+        engine.tabs.activeOf(win.id) === front && engine.tabs.list(win.id).length === tabsBefore + 2,
+        `front ${front === engine.tabs.activeOf(win.id)}, tabs ${engine.tabs.list(win.id).length}`,
+      );
+      await call("update_settings", { patch: { focusTabOpenedFromLink: true } });
+      for (const w of BrowserWindow.getAllWindows().slice(popupsBefore)) if (!w.isDestroyed()) w.close();
+      for (const t of engine.tabs.list(win.id).slice(tabsBefore - 1)) if (t.id !== opener.id) await call("close_tab", { id: t.id });
+      await call("close_tab", { id: opener.id });
+
+      const storeTab = (await call("create_tab", { url: `${live.url("store.html")}?set` })) as TabInfo;
+      await sleep(3000);
+      const stored = (await engine.tabs.webContentsOf(storeTab.id)!.executeJavaScript("document.title")) as string;
+      await call("close_tab", { id: storeTab.id });
+      const usage = async (): Promise<number | null | undefined> => {
+        await chrome.executeJavaScript("window.__ev = []; 0");
+        await call("request_site_storage_estimate", { host: "127.0.0.1" });
+        await sleep(1500);
+        const evs = (await chrome.executeJavaScript("window.__ev")) as Ev[];
+        return evs.filter((e) => e.event === "site-storage-estimate" && e.payload.host === "127.0.0.1").map((e) => e.payload.usage as number | null).at(-1);
+      };
+      const before = await usage();
+      rec("a closed site's stored data is measured", stored === "stored" && typeof before === "number" && before > 0, `${stored}, ${before}`);
+      await call("request_site_storage_clear", { host: "127.0.0.1" });
+      const after = await usage();
+      rec("a closed site's stored data is cleared", typeof after === "number" && typeof before === "number" && after < before / 10, `${before} -> ${after}`);
+      const check = (await call("create_tab", { url: live.url("store.html") })) as TabInfo;
+      await sleep(2500);
+      const seen = (await engine.tabs.webContentsOf(check.id)!.executeJavaScript("document.title")) as string;
+      rec("the site's local storage is gone when it is opened again", seen === "empty", seen);
+      await call("close_tab", { id: check.id });
+      live.close();
+    }
+
     {
       const before = ((await call("get_history")) as unknown[]).length;
       await call("clear_browsing_data", { kinds: ["history"], range: "hour" });
@@ -1081,5 +1267,18 @@ export async function runSmoke(engine: BrowserEngine, win: DriftWindow): Promise
   }
 
   console.log(`DONE ${results.filter((r) => r.ok).length}/${results.length} passed`);
+  if (process.env.DRIFT_SMOKE_EXIT_SWEEP === "1") {
+    await call("update_settings", { patch: { clearDataOnExit: true, clearDataWhitelist: [], warnClosingMultipleTabs: false } }).catch(() => undefined);
+    await call("save_site_cookie", { domain: "sweep.test", name: "s", value: "1", path: "/", expires: Math.floor(Date.now() / 1000) + 3600, secure: false, httpOnly: false }).catch(() => undefined);
+    await call("create_tab", { url: "https://example.com" }).catch(() => undefined);
+    await sleep(3000);
+    const cookies = (await call("list_site_cookies", { host: "sweep.test" }).catch(() => [])) as unknown[];
+    console.log("SWEEP_BEFORE", JSON.stringify({ cookies: cookies.length, history: ((await call("get_history").catch(() => [])) as unknown[]).length }));
+    console.log("SWEEP_PROFILE", app.getPath("userData"));
+    const closedAt = Date.now();
+    app.once("will-quit", () => console.log("SWEEP_QUIT_AFTER_MS", Date.now() - closedAt));
+    for (const w of engine.windows.all()) w.base.close();
+    return;
+  }
   app.exit(results.every((r) => r.ok) ? 0 : 1);
 }

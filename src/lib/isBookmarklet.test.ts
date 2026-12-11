@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isBookmarklet } from "./tauriApi";
+import { isBookmarklet } from "./ipcApi";
 
 describe("isBookmarklet", () => {
   it("reads the scheme the way a URL parser does", () => {

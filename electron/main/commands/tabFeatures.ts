@@ -1,4 +1,4 @@
-import { clipboard, type WebContents } from "electron";
+import { clipboard, screen, type WebContents } from "electron";
 import type { BrowserEngine } from "../engine/BrowserEngine";
 import { processSampler } from "../engine/ProcessSampler";
 import { bool, noArgs, record, str } from "../ipc/validate";
@@ -6,23 +6,28 @@ import type { SettingsStore } from "../settings/settings";
 
 const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 5;
-/** One step of the mouse wheel with Ctrl held. */
 const WHEEL_ZOOM_STEP = 0.1;
 const THUMBNAIL_WIDTH = 320;
-/** The largest state a sleeping tab keeps: scroll position and form values are kilobytes. */
 const MAX_SNAPSHOT_BYTES = 512 * 1024;
 
-/** Per-tab facts that more than one feature needs: what the person set, and what the page reported. */
+function physicalToDip(p: { x: number; y: number }): { x: number; y: number } {
+  if (process.platform === "win32" || process.platform === "linux") {
+    const dip = screen.screenToDipPoint(p);
+    return { x: Math.round(dip.x), y: Math.round(dip.y) };
+  }
+  const f = screen.getDisplayNearestPoint(p).scaleFactor || 1;
+  return { x: Math.round(p.x / f), y: Math.round(p.y / f) };
+}
+
 export class TabFlags {
   readonly pinned = new Set<string>();
   readonly muted = new Set<string>();
   readonly zoom = new Map<string, number>();
   readonly suspensionDisabled = new Set<string>();
-  readonly audio = new Map<string, { playing: boolean; everPlayed: boolean }>();
+  readonly audio = new Map<string, MediaState>();
+  readonly audioFrames = new Map<string, Map<string, MediaState>>();
   readonly dirty = new Set<string>();
-  /** What a page saved of itself just before its tab was put to sleep, to be put back on waking. */
   readonly snapshots = new Map<string, string>();
-  /** Tabs being put to sleep that are waiting for their page to hand over its state; only then is a snapshot accepted. */
   readonly snapshotWaiters = new Map<string, () => void>();
 
   forget(id: string): void {
@@ -33,11 +38,46 @@ export class TabFlags {
     this.zoom.delete(id);
     this.suspensionDisabled.delete(id);
     this.audio.delete(id);
+    this.audioFrames.delete(id);
     this.dirty.delete(id);
   }
 }
 
-/** `https://host` of a web address, or null. The port is not part of it: a site is one site on any port. */
+export interface MediaState {
+  playing: boolean;
+  everPlayed: boolean;
+  floating: boolean;
+}
+
+const FRAME_MEDIA_PROBE = `(function () {
+  var media = [];
+  (function walk(root) {
+    try {
+      var found = root.querySelectorAll('video, audio');
+      for (var i = 0; i < found.length; i++) media.push(found[i]);
+      var all = root.querySelectorAll('*');
+      for (var j = 0; j < all.length; j++) if (all[j].shadowRoot) walk(all[j].shadowRoot);
+    } catch (e) {}
+  })(document);
+  var floating = document.pictureInPictureElement ? 4 : 0;
+  var level = 0;
+  for (var k = 0; k < media.length; k++) {
+    var el = media[k];
+    var playing = !el.paused && !el.ended;
+    if (playing && !el.muted && el.volume > 0) return floating + 2;
+    if (playing || el.currentTime > 0) level = 1;
+  }
+  return floating + level;
+})()`;
+
+export function browserProcessKind(type: string, service: string): "browser" | "graphics" | "network" | "interface" | "other" {
+  if (type === "Browser") return "browser";
+  if (type === "GPU") return "graphics";
+  if (type === "Tab") return "interface";
+  if (type === "Utility" && /network/i.test(service)) return "network";
+  return "other";
+}
+
 export function originOf(url: string): string | null {
   try {
     const u = new URL(url);
@@ -47,11 +87,6 @@ export function originOf(url: string): string | null {
   }
 }
 
-/**
- * Zoom, sound, find-in-page, closed tabs, extra windows and the other per-tab actions the toolbar,
- * the tab menu and the media panel call. Port of the matching commands in src-tauri/src/commands
- * (zoom.rs, media.rs, find.rs, tabs.rs, navigation.rs, browser_window.rs).
- */
 export function registerTabFeatureCommands(engine: BrowserEngine, settings: SettingsStore, flags: TabFlags): void {
   const chromeOnly = ["chrome"] as const;
   const from = ["chrome", "overlay", "internal"] as const;
@@ -72,18 +107,19 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
     return win;
   };
 
-  // Tabs that go away take their facts with them.
   engine.tabs.on("closed", (id) => {
     flags.forget(id);
     stopAutoReload(id);
   });
 
-  // ---- pinned, muted, audible -------------------------------------------------------------
-
   engine.commands.register("set_tab_pinned", {
     allow: chromeOnly,
     validate: (raw) => ({ id: str(record(raw).id, 64), pinned: bool(record(raw).pinned) }),
-    handler: (a) => void (a.pinned ? flags.pinned.add(a.id) : flags.pinned.delete(a.id)),
+    handler: (a) => {
+      if (!engine.tabs.get(a.id)) return;
+      if (a.pinned) flags.pinned.add(a.id);
+      else flags.pinned.delete(a.id);
+    },
   });
 
   engine.commands.register("set_tab_muted", {
@@ -93,7 +129,6 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
       if (!engine.tabs.get(a.id)) throw new Error(`no tab "${a.id}"`);
       if (a.muted) flags.muted.add(a.id);
       else flags.muted.delete(a.id);
-      // Said to the chrome, which draws the strip's mute badge from its own copy.
       toTabWindow(a.id, "tab-muted-changed", { id: a.id, muted: a.muted });
       engine.tabs.webContentsOf(a.id)?.setAudioMuted(a.muted);
     },
@@ -103,29 +138,107 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
     allow: from,
     validate: noArgs,
     handler: () => {
-      const rows: { id: string; title: string; url: string; playing: boolean; muted: boolean }[] = [];
+      const rows: { id: string; title: string; url: string; playing: boolean; muted: boolean; incognito: boolean }[] = [];
       for (const windowId of engine.windows.all().map((w) => w.id)) {
         for (const t of engine.tabs.list(windowId)) {
           const wc = engine.tabs.webContentsOf(t.id);
           const a = flags.audio.get(t.id);
           const playing = !!wc && !wc.isDestroyed() && (wc.isCurrentlyAudible() || a?.playing === true);
-          // A page that has made a sound stays listed so it can be started again after a pause.
-          if (playing || a?.everPlayed) rows.push({ id: t.id, title: t.title, url: t.url, playing, muted: flags.muted.has(t.id) });
+          if (playing || a?.everPlayed) rows.push({ id: t.id, title: t.title, url: t.url, playing, muted: flags.muted.has(t.id), incognito: t.incognito });
         }
       }
       return rows;
     },
   });
 
-  // The page's own report of whether media is playing (from the suspension script).
-  engine.scripts.handle("report_tab_audio", (ctx, args) => {
-    const playing = args.playing === true;
-    const everPlayed = args.everPlayed === true;
-    flags.audio.set(ctx.tabId, { playing, everPlayed });
-    engine.broadcast("tab-audio-changed", { id: ctx.tabId, playing, everPlayed });
+  engine.commands.register("go_to_tab", {
+    allow: from,
+    validate: id64,
+    handler: (a) => {
+      const windowId = engine.tabs.windowIdOf(a.id);
+      const win = windowId ? engine.windows.get(windowId) : undefined;
+      if (!win) throw new Error(`no tab "${a.id}"`);
+      if (win.base.isMinimized()) win.base.restore();
+      win.base.focus();
+      win.send("select-tab", a.id);
+    },
   });
-  // Accepted only from the top page and only while the browser itself asked for it: any frame of a
-  // page can call this, and a state it forged would later be written into the page's form fields.
+
+  const noteFrameAudio = (tabId: string, frame: string, state: MediaState) => {
+    const frames = flags.audioFrames.get(tabId) ?? new Map<string, MediaState>();
+    const before = frames.get(frame);
+    if (before && before.playing === state.playing && before.everPlayed === state.everPlayed && before.floating === state.floating) return;
+    frames.set(frame, state);
+    if (frames.size > 64) frames.delete(frames.keys().next().value as string);
+    flags.audioFrames.set(tabId, frames);
+    const all = [...frames.values()];
+    const playing = all.some((f) => f.playing);
+    const everPlayed = all.some((f) => f.everPlayed);
+    flags.audio.set(tabId, { playing, everPlayed, floating: all.some((f) => f.floating) });
+    engine.broadcast("tab-audio-changed", { id: tabId, playing, everPlayed });
+  };
+  engine.scripts.handle("report_typing_focus", (ctx, args, caller) => {
+    engine.tabs.setEditableFocus(ctx.tabId, caller.isTop, args.editable === true);
+  });
+  engine.commands.register("typing_key", {
+    allow: ["internal"],
+    validate: (raw) => {
+      const kind = record(raw).kind;
+      if (kind !== "key" && kind !== "space" && kind !== "return" && kind !== "back") throw new Error("unknown kind of key");
+      return { kind };
+    },
+    handler: (a, ctx) => {
+      engine.windowOf(ctx.sender)?.send("typing-sound", { kind: a.kind });
+    },
+  });
+  engine.scripts.handle("report_tab_audio", (ctx, args) => {
+    const frame = typeof args.frame === "string" && args.frame !== "" ? args.frame.slice(0, 32) : "top";
+    noteFrameAudio(ctx.tabId, frame, { playing: args.playing === true, everPlayed: args.everPlayed === true, floating: args.floating === true });
+  });
+  const sweepFrames = async () => {
+    for (const windowId of engine.windows.all().map((w) => w.id)) {
+      for (const t of engine.tabs.list(windowId)) {
+        const wc = engine.tabs.webContentsOf(t.id);
+        if (!wc || wc.isDestroyed()) continue;
+        let frames: Electron.WebFrameMain[];
+        try {
+          frames = wc.mainFrame.framesInSubtree.filter((f) => f !== wc.mainFrame && !f.detached);
+        } catch {
+          continue;
+        }
+        if (frames.length === 0) {
+          if (flags.audioFrames.get(t.id)?.has("frames")) noteFrameAudio(t.id, "frames", { playing: false, everPlayed: flags.audioFrames.get(t.id)?.get("frames")?.everPlayed ?? false, floating: false });
+          continue;
+        }
+        const levels = await Promise.all(
+          frames.map((f) => Promise.race([f.executeJavaScript(FRAME_MEDIA_PROBE) as Promise<number>, new Promise<number>((r) => setTimeout(() => r(0), 400))]).catch(() => 0)),
+        );
+        const answers = levels.map((l) => (typeof l === "number" ? l : 0));
+        const level = Math.max(0, ...answers.map((l) => l % 4));
+        if (!engine.tabs.get(t.id)) continue;
+        const kept = flags.audioFrames.get(t.id)?.get("frames")?.everPlayed ?? false;
+        noteFrameAudio(t.id, "frames", { playing: level === 2, everPlayed: kept || level > 0, floating: answers.some((l) => l >= 4) });
+      }
+    }
+  };
+  let sweeping = false;
+  setInterval(() => {
+    if (sweeping) return;
+    sweeping = true;
+    void sweepFrames()
+      .catch(() => undefined)
+      .finally(() => {
+        sweeping = false;
+      });
+  }, 4000).unref();
+  engine.tabs.on("navigated", (tab, _windowId, e) => {
+    if (e.inPage) return;
+    flags.dirty.delete(tab.id);
+    if (!flags.audio.has(tab.id)) return;
+    flags.audio.delete(tab.id);
+    flags.audioFrames.delete(tab.id);
+    engine.broadcast("tab-audio-changed", { id: tab.id, playing: false, everPlayed: false });
+  });
   engine.scripts.handle("save_tab_snapshot", (ctx, args, from) => {
     const waiter = flags.snapshotWaiters.get(ctx.tabId);
     if (!waiter || !from.isTop) return;
@@ -133,13 +246,14 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
     else flags.snapshots.delete(ctx.tabId);
     waiter();
   });
-  engine.scripts.handle("report_tab_dirty", (ctx, args) => void (args.dirty === true ? flags.dirty.add(ctx.tabId) : flags.dirty.delete(ctx.tabId)));
-
-  // ---- zoom ---------------------------------------------------------------------------------
+  engine.scripts.handle("report_tab_dirty", (ctx, args, from) => {
+    if (!from.isTop) return;
+    if (args.dirty === true) flags.dirty.add(ctx.tabId);
+    else flags.dirty.delete(ctx.tabId);
+  });
 
   const clampZoom = (f: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, f));
 
-  /** With "remember zoom per site", a change on a regular tab is kept for the address's site. */
   const rememberForSite = (id: string, factor: number) => {
     const info = engine.tabs.get(id);
     const origin = info && !info.incognito ? originOf(info.url) : null;
@@ -151,7 +265,6 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
     engine.broadcast("settings-changed", settings.update({ siteZoom }));
   };
 
-  /** The zoom a page should open at: the site's remembered one, the tab's own, or the default. */
   const factorForLoad = (id: string, url: string): number | undefined => {
     const s = settings.get();
     const origin = originOf(url);
@@ -169,6 +282,17 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
     return flags.zoom.get(id) ?? (s.defaultZoom !== 1 ? s.defaultZoom : undefined);
   };
 
+  const isBrowserPage = (id: string) => (engine.tabs.get(id)?.url ?? "").startsWith("browser://");
+  engine.tabs.onInternalView((wc, info) => {
+    flags.zoom.delete(info.id);
+    wc.on("zoom-changed", (_e, direction) => {
+      const next = clampZoom((flags.zoom.get(info.id) ?? 1) + (direction === "in" ? WHEEL_ZOOM_STEP : -WHEEL_ZOOM_STEP));
+      const rounded = Math.round(next * 100) / 100;
+      flags.zoom.set(info.id, rounded);
+      applyZoom(info.id, rounded);
+    });
+  });
+
   const applyZoom = (id: string, factor: number) => {
     const wc = engine.tabs.webContentsOf(id);
     if (wc && !wc.isDestroyed()) wc.setZoomFactor(factor);
@@ -178,22 +302,20 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
   engine.tabs.on("navigated", (tab, _w, { inPage }) => {
     if (inPage || tab.url.startsWith("browser://")) return;
     const factor = factorForLoad(tab.id, tab.url);
-    // Chromium keeps its own zoom per site; ours decides, so a page with no stored zoom opens at 100%.
     const wc = engine.tabs.webContentsOf(tab.id);
     if (wc && !wc.isDestroyed()) wc.setZoomFactor(factor ?? 1);
     if (factor !== undefined) toTabWindow(tab.id, "tab-zoom-changed", { id: tab.id, factor });
   });
 
-  // Ctrl + mouse wheel inside a page.
-  engine.tabs.on("created", (info) => {
-    const wc = engine.tabs.webContentsOf(info.id);
-    wc?.on("zoom-changed", (_e, direction) => {
-      const next = clampZoom((flags.zoom.get(info.id) ?? 1) + (direction === "in" ? WHEEL_ZOOM_STEP : -WHEEL_ZOOM_STEP));
+  engine.tabs.onView((wc, info) => {
+    wc.on("zoom-changed", (_e, direction) => {
+      const next = clampZoom((flags.zoom.get(info.id) ?? wc.getZoomFactor()) + (direction === "in" ? WHEEL_ZOOM_STEP : -WHEEL_ZOOM_STEP));
       const rounded = Math.round(next * 100) / 100;
       flags.zoom.set(info.id, rounded);
       rememberForSite(info.id, rounded);
       applyZoom(info.id, rounded);
     });
+    if (flags.muted.has(info.id)) wc.setAudioMuted(true);
   });
 
   engine.commands.register("set_zoom", {
@@ -206,11 +328,19 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
     handler: (a) => {
       wcOf(a.id);
       flags.zoom.set(a.id, a.factor);
-      rememberForSite(a.id, a.factor);
+      if (!isBrowserPage(a.id)) rememberForSite(a.id, a.factor);
       applyZoom(a.id, a.factor);
     },
   });
-  engine.commands.register("get_zoom", { allow: from, validate: id64, handler: (a) => flags.zoom.get(a.id) ?? 1 });
+  engine.commands.register("get_zoom", {
+    allow: from,
+    validate: id64,
+    handler: (a) => {
+      if (isBrowserPage(a.id)) return flags.zoom.get(a.id) ?? 1;
+      const wc = engine.tabs.webContentsOf(a.id);
+      return flags.zoom.get(a.id) ?? (wc && !wc.isDestroyed() ? wc.getZoomFactor() : settings.get().defaultZoom);
+    },
+  });
   engine.commands.register("reset_zoom", {
     allow: from,
     validate: id64,
@@ -218,12 +348,10 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
       const factor = settings.get().defaultZoom;
       wcOf(a.id);
       flags.zoom.set(a.id, factor);
-      rememberForSite(a.id, factor);
+      if (!isBrowserPage(a.id)) rememberForSite(a.id, factor);
       applyZoom(a.id, factor);
     },
   });
-
-  // ---- find in page (the page script draws the highlights and the count badge) -------------
 
   const findCall = (id: string, call: string) => void wcOf(id).executeJavaScript(`window.__driftFind && window.__driftFind.${call}`).catch(() => undefined);
   engine.commands.register("find_in_page", {
@@ -237,8 +365,6 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
   engine.commands.register("find_next", { allow: from, validate: id64, handler: (a) => findCall(a.id, "next()") });
   engine.commands.register("find_prev", { allow: from, validate: id64, handler: (a) => findCall(a.id, "prev()") });
   engine.commands.register("clear_find", { allow: from, validate: id64, handler: (a) => findCall(a.id, "clear()") });
-
-  // ---- reloading and stopping ----------------------------------------------------------------
 
   engine.commands.register("hard_reload", { allow: from, validate: id64, handler: (a) => wcOf(a.id).reloadIgnoringCache() });
   engine.commands.register("stop", { allow: from, validate: id64, handler: (a) => wcOf(a.id).stop() });
@@ -272,18 +398,32 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
   });
   engine.commands.register("get_tab_auto_reload", { allow: from, validate: id64, handler: (a) => autoReload.get(a.id)?.seconds ?? null });
 
-  // A typed address without a scheme tries https first; if that cannot be reached it is tried once as http.
-  const httpFallback = new Set<string>();
+  const FALLBACK_WINDOW_MS = 30_000;
+  const httpFallback = new Map<string, number>();
   engine.commands.register("expect_http_fallback", {
-    allow: chromeOnly,
+    allow: ["chrome", "internal"],
     validate: (raw) => ({ url: str(record(raw).url, 8192) }),
-    handler: (a) => void httpFallback.add(a.url),
+    handler: (a) => {
+      const now = Date.now();
+      for (const [url, until] of httpFallback) if (until < now) httpFallback.delete(url);
+      let key: string;
+      try {
+        key = new URL(a.url).href;
+      } catch {
+        return;
+      }
+      httpFallback.set(key, now + FALLBACK_WINDOW_MS);
+    },
   });
-  engine.tabs.on("created", (info) => {
-    engine.tabs.webContentsOf(info.id)?.on("did-fail-load", (_e, _code, _desc, url, isMainFrame) => {
-      if (!isMainFrame || !httpFallback.delete(url) || !url.startsWith("https://")) return;
+  engine.tabs.onView((wc, info) => {
+    wc.on("did-fail-load", (_e, code, _desc, url, isMainFrame) => {
+      const until = httpFallback.get(url);
+      if (!isMainFrame || until === undefined) return;
+      httpFallback.delete(url);
+      if (code === -3 || until < Date.now() || !url.startsWith("https://")) return;
       engine.tabs.navigate(info.id, `http://${url.slice("https://".length)}`);
     });
+    wc.on("did-navigate", (_e, url) => void httpFallback.delete(url));
   });
 
   engine.commands.register("navigate_internal", {
@@ -299,19 +439,34 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
     },
   });
 
-  // ---- closed tabs -----------------------------------------------------------------------------
+  engine.commands.register("navigate_own_tab", {
+    allow: ["internal"],
+    validate: (raw) => ({ url: str(record(raw).url, 8192) }),
+    handler: (a, ctx) => {
+      const tab = engine.tabs.tabOf(ctx.sender);
+      if (!tab) throw new Error("not called from a tab");
+      engine.tabs.navigate(tab.id, a.url);
+    },
+  });
 
   engine.commands.register("list_recently_closed", { allow: chromeOnly, validate: noArgs, handler: (_a, ctx) => engine.tabs.recentlyClosed(windowOf(ctx.sender).id) });
   engine.commands.register("reopen_closed_tab", { allow: chromeOnly, validate: noArgs, handler: (_a, ctx) => engine.tabs.reopenClosed(windowOf(ctx.sender).id) });
-
-  // ---- windows ----------------------------------------------------------------------------------
 
   engine.commands.register("list_window_tabs", {
     allow: chromeOnly,
     validate: noArgs,
     handler: (_a, ctx) => {
       const win = windowOf(ctx.sender);
-      return { tabs: engine.tabs.list(win.id), active: engine.tabs.activeOf(win.id) ?? null, startUrl: win.startUrl };
+      const tabs = engine.tabs.list(win.id);
+      const marked = (set: Set<string>) => tabs.filter((t) => set.has(t.id)).map((t) => t.id);
+      return {
+        tabs,
+        active: engine.tabs.activeOf(win.id) ?? null,
+        startUrl: win.startUrl,
+        pinned: marked(flags.pinned),
+        muted: marked(flags.muted),
+        suspensionDisabled: marked(flags.suspensionDisabled),
+      };
     },
   });
 
@@ -325,13 +480,11 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
     handler: async (a, ctx) => {
       const source = windowOf(ctx.sender);
       const b = source.base.getBounds();
-      // Beside the window it came from, a little lower and to the right; a maximised one opens smaller.
       const size = source.base.isMaximized() ? { width: Math.round(b.width * 0.75), height: Math.round(b.height * 0.75) } : { width: b.width, height: b.height };
       await engine.createWindow({ incognito: a.incognito, startUrl: a.url, bounds: { x: b.x + 32, y: b.y + 32, ...size } });
     },
   });
 
-  // A tab dragged out of the strip becomes a window of its own, opened where it was dropped.
   engine.commands.register("detach_tab", {
     allow: chromeOnly,
     validate: (raw) => {
@@ -345,14 +498,27 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
     handler: async (a, ctx) => {
       const source = windowOf(ctx.sender);
       const info = engine.tabs.get(a.id);
-      if (!info) throw new Error("no such tab");
-      if (engine.tabs.list(source.id).length <= 1) return; // the only tab: nothing to tear off
+      if (!info || engine.tabs.windowIdOf(a.id) !== source.id) throw new Error("no such tab");
+      if (engine.tabs.list(source.id).length <= 1) return;
       const b = source.base.getBounds();
-      await engine.createWindow({
-        bounds: { x: a.x - 80, y: a.y - 20, width: b.width, height: b.height },
-        // Before the new window's UI starts, so its first question already has the answer.
-        beforeLoad: (win) => engine.tabs.moveToWindow(a.id, win.id),
-      });
+      const at = physicalToDip({ x: a.x, y: a.y });
+      try {
+        await engine.createWindow({
+          incognito: info.incognito,
+          bounds: { x: at.x - 80, y: at.y - 20, width: b.width, height: b.height },
+          beforeLoad: (win) => {
+            if (info.incognito) win.privateKey = source.privateKey;
+            engine.tabs.moveToWindow(a.id, win.id);
+          },
+        });
+      } catch (e) {
+        try {
+          if (engine.tabs.get(a.id)) engine.tabs.moveToWindow(a.id, source.id);
+        } catch {
+          void 0;
+        }
+        throw e;
+      }
       const next = engine.tabs.activeOf(source.id) ?? null;
       source.send("tab-detached", { id: a.id, next });
     },
@@ -363,13 +529,12 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
     validate: noArgs,
     handler: (_a, ctx) => {
       const w = windowOf(ctx.sender).base;
-      // The restored size, not the maximised one: that is what the next launch should open at.
+      if (w.isMinimized()) return;
+      if (w.isFullScreen()) return;
       const b = w.isMaximized() ? w.getNormalBounds() : w.getBounds();
       settings.update({ windowGeometry: { x: b.x, y: b.y, width: b.width, height: b.height, maximized: w.isMaximized() } });
     },
   });
-
-  // ---- clipboard, thumbnails, memory, process ------------------------------------------------
 
   engine.commands.register("read_clipboard_text", {
     allow: chromeOnly,
@@ -383,14 +548,13 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
   const captureThumbnail = async (id: string) => {
     const info = engine.tabs.windowIdOf(id);
     const wc = engine.tabs.webContentsOf(id);
-    // Only a tab on screen can be pictured; a hidden one would give a blank frame.
     if (!info || !wc || wc.isDestroyed() || engine.tabs.activeOf(info) !== id) return;
     try {
       const img = (await wc.capturePage()).resize({ width: THUMBNAIL_WIDTH });
       if (img.isEmpty()) return;
       toTabWindow(id, "tab-thumbnail", { id, dataUrl: `data:image/jpeg;base64,${img.toJPEG(70).toString("base64")}` });
     } catch {
-      /* the tab closed meanwhile */
+      void 0;
     }
   };
   engine.commands.register("request_thumbnail", { allow: from, validate: id64, handler: (a) => captureThumbnail(a.id) });
@@ -419,6 +583,25 @@ export function registerTabFeatureCommands(engine: BrowserEngine, settings: Sett
     },
   });
 
-  // Ends a tab's page process (the task manager's "End process"); the tab shows its crash page.
+  engine.commands.register("get_browser_processes", {
+    allow: from,
+    validate: noArgs,
+    handler: () => {
+      const tabPids = new Set<number>();
+      for (const w of engine.windows.all()) {
+        for (const t of engine.tabs.list(w.id)) {
+          const pid = engine.tabs.webContentsOf(t.id)?.getOSProcessId();
+          if (pid) tabPids.add(pid);
+        }
+      }
+      const rows: { pid: number; kind: string; bytes: number; cpuPercent: number | null }[] = [];
+      for (const m of processSampler.sample()) {
+        if (tabPids.has(m.pid)) continue;
+        rows.push({ pid: m.pid, kind: browserProcessKind(m.type, m.service), bytes: m.memoryBytes, cpuPercent: m.cpuPercent });
+      }
+      return rows;
+    },
+  });
+
   engine.commands.register("end_tab_process", { allow: from, validate: id64, handler: (a) => wcOf(a.id).forcefullyCrashRenderer() });
 }

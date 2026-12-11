@@ -1,11 +1,3 @@
-/* The "what is making sound" panel.
-   Laid out here rather than inline because almost everything that makes these
-   controls usable — hover, the range input's track and thumb, focus rings —
-   is a pseudo-element or pseudo-class, which inline styles cannot express.
-   That is why the previous version's slider was a 4px hairline with the
-   browser's default thumb: it was inline-styled, so it got whatever the
-   engine's default was. */
-
 .panel {
   width: 100%;
   height: 100%;
@@ -19,9 +11,6 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  /* Hidden, not auto: the window is sized to the content and animated to it,
-     and an auto scrollbar flashed in on every frame of that. It scrolls only
-     once there are more players than fit (data-scroll). */
   overflow: hidden;
   scrollbar-width: thin;
 }
@@ -49,16 +38,10 @@
   background: var(--bg-tabbar-hover);
 }
 
-/* Keeps the expanded controls visually attached to the row they belong to.
-   With several tabs listed, an unattached block of controls floating between
-   two rows genuinely is ambiguous about which one it drives. */
 .rowExpanded {
   background: none;
 }
 
-/* One solid card per player: the row and its controls share a single
-   background, so opening the controls reads as the same window growing and
-   not as a second box appearing underneath. */
 .card {
   display: flex;
   flex-direction: column;
@@ -126,8 +109,6 @@
   transform: rotate(180deg);
 }
 
-/* ------------------------------------------------------------ controls */
-
 .controls {
   display: flex;
   flex-direction: column;
@@ -136,10 +117,6 @@
 }
 
 
-/* Speed as one segmented control rather than six loose buttons.
-   Equal-width segments filling the panel give each one a target roughly three
-   times the area of the old 11.5px text buttons, and the shared frame makes it
-   read as "pick one of these" instead of six unrelated actions. */
 .segments {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
@@ -173,17 +150,12 @@
   font-weight: 600;
 }
 
-/* ------------------------------------------------------------- slider */
-
 .sliderRow {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-/* A tall, grabbable slider. The height here is the *hit* area — the visible
-   track is drawn by the pseudo-elements below — because a 4px-tall control is
-   one people miss and then drag the panel instead. */
 .slider {
   flex: 1;
   min-width: 0;
@@ -198,10 +170,6 @@
 .slider::-webkit-slider-runnable-track {
   height: 5px;
   border-radius: 3px;
-  /* Filled portion drawn with a gradient rather than a second element:
-     `::-webkit-slider-runnable-track` cannot have children, and a bare track
-     gives no read on the current level at a glance. The stop is set from JS
-     via the --fill custom property. */
   background: linear-gradient(
     to right,
     var(--accent) 0%,
@@ -232,9 +200,6 @@
   border-radius: 4px;
 }
 
-/* The mute toggle doubles as the slider's zero end, so the two live together
-   rather than the mute button sitting up in the row and the slider down here
-   with no relationship between them. */
 .sliderIcon {
   composes: control;
   width: 24px;
@@ -249,10 +214,6 @@
   opacity: 0.75;
 }
 
-/* "Back to normal", shown only when something is actually off-normal. A
-   discoverable reset matters more here than usual: the two settings are
-   per-tab and survive navigation, so a forgotten 0.5x follows the tab around
-   with nothing on screen to explain it. */
 .reset {
   align-self: flex-start;
   margin-top: -2px;

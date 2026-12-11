@@ -5,21 +5,12 @@ import styles from "./CloseWindowPrompt.module.css";
 import { t } from "../../i18n";
 
 interface UnresponsivePromptProps {
-  /** The hung tab's title, or `null` when nothing is being asked. */
   title: string | null;
   onWait: () => void;
   onReload: () => void;
   onClose: () => void;
 }
 
-/**
- * "This page isn't responding" — Chrome's choice between waiting for a
- * stuck page and giving up on it, asked when the engine reports the tab's
- * renderer as hung (`tab-unresponsive`, see error_page.rs).
- *
- * "Wait" is first and takes focus: a page busy with real work usually
- * comes back, and the safe answer should be the one a stray Enter hits.
- */
 export function UnresponsivePrompt({ title, onWait, onReload, onClose }: UnresponsivePromptProps) {
   return (
     <ModalShell

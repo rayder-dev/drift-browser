@@ -7,13 +7,6 @@ type Pending =
   | { kind: "confirm"; message: string; confirmLabel: string; resolve: (value: boolean) => void }
   | { kind: "prompt"; message: string; initial: string; resolve: (value: string | null) => void };
 
-/** `confirm()` and `prompt()` drawn by the page itself.
- *
- * The native ones are WebView2's own dialogs: titled with the app's internal
- * origin ("tauri.localhost says") and drawn in the system's style rather than
- * the browser's — the reason the tab strip renames groups in place
- * (GroupHeader). Same promise-shaped call, so a caller only adds `await`;
- * render `dialog` once anywhere in the page. */
 export function useDialogs(): {
   confirm: (message: string, confirmLabel?: string) => Promise<boolean>;
   prompt: (message: string, initial?: string) => Promise<string | null>;
@@ -21,8 +14,6 @@ export function useDialogs(): {
 } {
   const [pending, setPending] = useState<Pending | null>(null);
   const [draft, setDraft] = useState("");
-  // The one in front, so a second request settles the first rather than
-  // leaving its promise hanging for good.
   const pendingRef = useRef<Pending | null>(null);
 
   const open = useCallback((next: Pending) => {

@@ -1,18 +1,13 @@
 import { useEffect, useState } from "react";
-import { getThemeScene } from "../../lib/tauriApi";
+import { getThemeScene } from "../../lib/ipcApi";
 import { onThemesChanged } from "../../lib/themePacks";
 
-/** Scenes already fetched, by theme id. A scene is a few hundred kilobytes of
- * text turned into a `data:` URL; a New Tab page opens often. Dropped when the
- * installed themes change, since a theme can be installed over itself. */
 const cache = new Map<string, string>();
 
 function currentSceneId(): string | null {
   return document.documentElement.dataset.scene ?? null;
 }
 
-/** The id of the theme whose scene is in use in this document, or `null`.
- * `useTheme` marks `<html data-scene>`; this follows that attribute. */
 export function useSceneId(): string | null {
   const [id, setId] = useState<string | null>(currentSceneId);
   useEffect(() => {
@@ -24,19 +19,6 @@ export function useSceneId(): string | null {
   return id;
 }
 
-/**
- * The picture a theme draws behind the New Tab page, if the colours in use are
- * one theme's (`useTheme` marks `<html data-scene>`; this only watches it, so
- * it needs no copy of the theme state and follows a change at once).
- *
- * Drawn as an `<img>` on purpose: an SVG shown that way can animate but cannot
- * run script, load anything or be reached by the page's own code -- which is
- * the whole reason a downloaded theme may be shown at all.
- *
- * Positioned inline rather than by a class, because the page lifts everything
- * else it holds above the wallpaper layer with a selector no class of ours
- * could outrank.
- */
 export function ThemeScene() {
   const id = useSceneId();
   const [version, setVersion] = useState(0);

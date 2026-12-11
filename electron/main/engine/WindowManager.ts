@@ -2,9 +2,10 @@ import { BaseWindow, WebContentsView, type WebContents } from "electron";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { EVENT_CHANNEL } from "../../shared/ipc";
+import { GenieEffect } from "./Genie";
+import { DEFAULT_CORNER_COLOR, cornerScript, isCornerColor } from "./pageCorners";
 import type { SessionKey } from "./SessionManager";
 
-/** The browser's own icon for its windows and its taskbar button (the .ico on Windows, a picture elsewhere). */
 export function appIconPath(): string {
   return path.join(__dirname, "assets", "icons", process.platform === "win32" ? "drift.ico" : "drift-256.png");
 }
@@ -14,46 +15,37 @@ export interface Insets {
   left: number;
   right: number;
   bottom: number;
+  radius?: number;
+  pushRadius?: number;
+  layout?: "horizontal" | "vertical" | "folded";
 }
 
-/**
- * One browser window: a native `BaseWindow`, the chrome view (the React UI,
- * full size, bottom layer) and at most one visible tab view on top of it,
- * placed inside the content insets. Tab views are only ever added or removed
- * through TabManager; nothing else touches `contentView`.
- */
+const PARKED_OFFSET = -30000;
+
 export class DriftWindow {
   readonly id = randomUUID();
   readonly base: BaseWindow;
   readonly chrome: WebContentsView;
   insets: Insets = { top: 82, left: 0, right: 0, bottom: 0 };
-  /** Session shared by this window's private tabs; created on first use. */
   privateKey: SessionKey | null = null;
   private shown: WebContentsView | null = null;
-  /** Set once the window is really being closed, so the close handler lets it through. */
   private forceClose = false;
   private visible = false;
+  readonly genie: GenieEffect;
 
-  /** A private window: every tab opened in it is private. */
   incognito = false;
-  /** For a window opened from a link: the page its first tab opens. */
   startUrl: string | null = null;
 
-  /** `label` is what the UI calls this window: "main" for the first, "win-N" for the rest. */
   constructor(
     readonly label: string,
     chrome: WebContentsView,
     opts: { title: string; width: number; height: number; x?: number; y?: number },
   ) {
     this.chrome = chrome;
-    // Hidden until the UI says it has drawn itself (`chrome_ready`), so there is no blank flash.
-    // No system frame: the UI draws its own title bar and window buttons. The background shows
-    // for the instant before the page paints, so it is the UI's own dark colour, not white.
     this.base = new BaseWindow({
       title: opts.title,
       width: opts.width,
       height: opts.height,
-      // The two-column menus need about this much; narrower and they would be cut off at the edge.
       minWidth: 560,
       minHeight: 400,
       icon: appIconPath(),
@@ -63,69 +55,113 @@ export class DriftWindow {
       backgroundColor: "#16171b",
     });
     this.base.contentView.addChildView(chrome);
+    chrome.setBackgroundColor("#00000000");
+    chrome.webContents.setBackgroundThrottling(false);
     this.base.on("resize", () => {
       this.layout();
       this.send("window-resized", null);
     });
     this.base.on("maximize", () => this.send("window-resized", null));
     this.base.on("unmaximize", () => this.send("window-resized", null));
-    // Closing is the page's decision: it saves the open tabs and then asks to be destroyed.
     this.base.on("close", (e) => {
       if (this.forceClose) return;
       e.preventDefault();
       this.send("window-close-requested", null);
-      // If the page never answers (it crashed, or has not loaded), the window must still close.
-      setTimeout(() => this.destroy(), 5000).unref();
+      if (this.closeTimer) clearTimeout(this.closeTimer);
+      this.closeTimer = setTimeout(() => this.destroy(), 5000);
+      this.closeTimer.unref();
+    });
+    const crashes: number[] = [];
+    chrome.webContents.on("render-process-gone", () => {
+      if (this.closeTimer) return this.destroy();
+      const now = Date.now();
+      crashes.push(now);
+      while (crashes.length > 0 && now - crashes[0] > 30_000) crashes.shift();
+      if (crashes.length <= 3 && !chrome.webContents.isDestroyed()) chrome.webContents.reload();
     });
     this.layout();
-    // The same safeguard for showing: a UI that never reports ready must not leave no window at all.
+    this.genie = new GenieEffect(this);
     setTimeout(() => this.reveal(), 4000).unref();
     this.base.once("closed", () => (this.visible = false));
   }
 
-  /** Makes the window itself visible; only the first call does anything. */
+  get revealed(): boolean {
+    return this.visible;
+  }
+
   reveal(): void {
     if (this.visible || this.base.isDestroyed()) return;
     this.visible = true;
     this.base.show();
+    if (!this.chrome.webContents.isDestroyed()) this.chrome.webContents.setBackgroundThrottling(true);
   }
 
-  /** Closes the window for good, without asking the page again. */
+  private closeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  acknowledgeClose(): void {
+    if (this.closeTimer) clearTimeout(this.closeTimer);
+    this.closeTimer = null;
+  }
+
   destroy(): void {
     if (this.base.isDestroyed()) return;
+    this.acknowledgeClose();
     this.forceClose = true;
     this.base.close();
   }
 
-  /** The floating layer for menus and suggestions (overlay.html); hidden until something opens in it. */
   overlay: WebContentsView | null = null;
-  /** What is open in the overlay ("tab-menu", "suggestions", "find"…), or null when it is hidden. */
   overlayKind: string | null = null;
 
-  /** Split view: several pages side by side, each in its own fraction (0-1) of the page area. */
   private split: { view: WebContentsView; left: number; top: number; width: number; height: number }[] = [];
 
   get isSplit(): boolean {
     return this.split.length > 0;
   }
 
-  /** Shows `panes` side by side in place of whatever page is on screen. */
+  visibleViews(): WebContentsView[] {
+    const { width } = this.base.getContentBounds();
+    const views = this.shown ? [this.shown] : this.split.map((p) => p.view);
+    return views.filter((v) => {
+      const b = v.getBounds();
+      return v.getVisible() && b.width > 0 && b.height > 0 && b.x + b.width > 0 && b.x < width;
+    });
+  }
+
+  private parked = false;
+
+  setParked(parked: boolean): void {
+    if (this.parked === parked) return;
+    this.parked = parked;
+    this.layout();
+  }
+
+  hasPane(view: WebContentsView): boolean {
+    return this.split.some((p) => p.view === view);
+  }
+
   showSplit(panes: { view: WebContentsView; left: number; top: number; width: number; height: number }[]): void {
+    const same = this.shown === null && this.split.length === panes.length && panes.every((p) => this.hasPane(p.view));
+    if (same) {
+      this.split = panes;
+      this.layout();
+      return;
+    }
     this.show(null);
     this.clearSplit();
     this.split = panes;
     for (const p of panes) this.base.contentView.addChildView(p.view);
     this.layout();
+    this.keepChromeRaised();
+    this.raiseCorner();
     this.raiseOverlay();
   }
 
-  /** Leaves split view; the caller puts a single page back. */
   clearSplit(): void {
     for (const p of this.split) this.base.contentView.removeChildView(p.view);
     this.split = [];
   }
 
-  /** Puts `view` on screen in place of the current one (null hides the current one). */
   show(view: WebContentsView | null): void {
     if (this.split.length > 0 && view !== null) this.clearSplit();
     if (this.shown === view) return;
@@ -133,28 +169,132 @@ export class DriftWindow {
     this.shown = view;
     if (view) this.base.contentView.addChildView(view);
     this.layout();
+    this.keepChromeRaised();
+    this.raiseCorner();
     this.raiseOverlay();
   }
 
-  /** Where the page on screen is inside the window (what a position inside the page is relative to). */
   pageBounds(): { x: number; y: number; width: number; height: number } {
-    return this.shown ? this.shown.getBounds() : { x: this.insets.left, y: this.insets.top, width: 0, height: 0 };
+    if (this.shown) return this.shown.getBounds();
+    if (this.split.length > 0) {
+      const { width, height } = this.base.getContentBounds();
+      const { top, left, right, bottom } = this.insets;
+      return { x: left, y: top, width: Math.max(0, width - left - right), height: Math.max(0, height - top - bottom) };
+    }
+    return { x: this.insets.left, y: this.insets.top, width: 0, height: 0 };
   }
 
-  /** Keeps an open overlay above whatever page was just put on screen. */
+  private cornerView: WebContentsView | null = null;
+  private cornerReady = false;
+  private cornerShape = { radius: 0, color: "" };
+  private cornerColor = DEFAULT_CORNER_COLOR;
+  private cornerWanted = 0;
+
+  private placeCorner(radius: number): void {
+    if (radius <= 0 || this.base.isDestroyed()) {
+      this.cornerView?.setVisible(false);
+      return;
+    }
+    if (!this.cornerView) {
+      const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
+      view.setBackgroundColor("#00000000");
+      this.cornerView = view;
+      this.base.contentView.addChildView(view);
+      view.webContents.once("did-finish-load", () => {
+        this.cornerReady = true;
+        this.cornerShape = { radius: 0, color: "" };
+        this.paintCorner();
+      });
+      void view.webContents.loadURL("about:blank").catch(() => {});
+    }
+    const left = this.pageLeft() + this.railOffset;
+    this.cornerView.setBounds({ x: left, y: this.pageTop(), width: radius, height: radius });
+    this.cornerView.setVisible(true);
+    this.cornerWanted = radius;
+    this.paintCorner();
+  }
+
+  private paintCorner(): void {
+    const view = this.cornerView;
+    const radius = this.cornerWanted;
+    if (!view || !this.cornerReady || radius <= 0 || view.webContents.isDestroyed()) return;
+    if (this.cornerShape.radius === radius && this.cornerShape.color === this.cornerColor) return;
+    this.cornerShape = { radius, color: this.cornerColor };
+    void view.webContents.executeJavaScript(cornerScript(radius, this.cornerColor)).catch(() => {});
+  }
+
+  private raiseCorner(): void {
+    if (!this.cornerView || this.base.isDestroyed()) return;
+    this.base.contentView.removeChildView(this.cornerView);
+    this.base.contentView.addChildView(this.cornerView);
+  }
+
+  refreshCornerColor(color: string): void {
+    const value = color.trim();
+    if (!isCornerColor(value) || value === this.cornerColor) return;
+    this.cornerColor = value;
+    this.paintCorner();
+    if (!this.base.isDestroyed()) this.base.setBackgroundColor(value);
+  }
+
+  disposeCorner(): void {
+    const view = this.cornerView;
+    this.cornerView = null;
+    if (view && !view.webContents.isDestroyed()) view.webContents.close();
+  }
+
+  private chromeRaised = false;
+
+  setChromeRaised(raised: boolean): void {
+    if (raised === this.chromeRaised || this.base.isDestroyed()) return;
+    this.chromeRaised = raised;
+    if (raised) {
+      this.base.contentView.addChildView(this.chrome);
+      this.raiseCorner();
+      this.raiseOverlay();
+      if (!this.chrome.webContents.isDestroyed()) this.chrome.webContents.focus();
+    } else {
+      this.base.contentView.addChildView(this.chrome, 0);
+    }
+  }
+
+  private keepChromeRaised(): void {
+    if (!this.chromeRaised || this.base.isDestroyed()) return;
+    this.base.contentView.addChildView(this.chrome);
+  }
+
   raiseOverlay(): void {
     if (!this.overlay || this.overlayKind === null) return;
     this.base.contentView.removeChildView(this.overlay);
     this.base.contentView.addChildView(this.overlay);
   }
 
-  /** Sends an event to the window's chrome and to its overlay. */
+  sendToOverlay(event: string, payload: unknown): void {
+    if (this.overlay && !this.overlay.webContents.isDestroyed()) this.overlay.webContents.send(EVENT_CHANNEL, { event, payload });
+  }
+
   sendToBoth(event: string, payload: unknown): void {
     this.send(event, payload);
     if (this.overlay && !this.overlay.webContents.isDestroyed()) this.overlay.webContents.send(EVENT_CHANNEL, { event, payload });
   }
 
-  /** Drops `view` from the window if it is the one on screen. */
+  replacePane(old: WebContentsView, next: WebContentsView): boolean {
+    const pane = this.split.find((p) => p.view === old);
+    if (!pane) return false;
+    this.base.contentView.removeChildView(old);
+    pane.view = next;
+    this.base.contentView.addChildView(next);
+    this.layout();
+    this.keepChromeRaised();
+    this.raiseCorner();
+    this.raiseOverlay();
+    return true;
+  }
+
+  get pageFullscreenTab(): string | null {
+    return this.fullscreenTab;
+  }
+
   release(view: WebContentsView): void {
     if (this.shown === view) this.show(null);
     const pane = this.split.findIndex((p) => p.view === view);
@@ -164,30 +304,182 @@ export class DriftWindow {
     }
   }
 
+  private contentPush = 0;
+
+  private barShown = false;
+
+  private railExpanded = false;
+  static readonly RAIL_EXTRA = 180;
+
+  setRailExpanded(expanded: boolean): void {
+    if (expanded === this.railExpanded) return;
+    this.railExpanded = expanded;
+    this.slideRail(expanded ? DriftWindow.RAIL_EXTRA : 0);
+  }
+
+  private railOffset = 0;
+  private railTimer: ReturnType<typeof setInterval> | null = null;
+
+  private slideRail(target: number): void {
+    if (this.railTimer) clearInterval(this.railTimer);
+    const from = this.railOffset;
+    const start = Date.now();
+    const DURATION_MS = 160;
+    this.railTimer = setInterval(() => {
+      if (this.base.isDestroyed()) {
+        if (this.railTimer) clearInterval(this.railTimer);
+        this.railTimer = null;
+        return;
+      }
+      const t = Math.min(1, (Date.now() - start) / DURATION_MS);
+      this.railOffset = Math.round(from + (target - from) * (1 - Math.pow(1 - t, 3)));
+      this.layout();
+      if (t >= 1 && this.railTimer) {
+        clearInterval(this.railTimer);
+        this.railTimer = null;
+      }
+    }, 16);
+    this.railTimer.unref?.();
+  }
+
+  setBarShown(shown: boolean): void {
+    if (shown === this.barShown) return;
+    this.barShown = shown;
+    this.layout();
+  }
+
+  setContentPush(px: number): void {
+    const next = Math.max(0, Math.round(px));
+    if (next === this.contentPush) return;
+    this.contentPush = next;
+    this.layout();
+  }
+
   layout(): void {
     const { width, height } = this.base.getContentBounds();
     this.chrome.setBounds({ x: 0, y: 0, width, height });
+    const full = this.fullscreenTab !== null;
+    const targetRadius = full ? 0 : Math.max(this.insets.radius ?? 0, this.barShown ? (this.insets.pushRadius ?? 0) : 0);
+    const radius =
+      this.glideT === null ? targetRadius : Math.round(this.radiusStart + (targetRadius - this.radiusStart) * this.glideT);
+    this.shownRadius = radius;
+    this.placeCorner(this.shown ? radius : 0);
+    const rail = full ? 0 : this.railOffset;
     if (this.shown) {
-      const { top, left, right, bottom } = this.insets;
+      const { right, bottom } = full ? { right: 0, bottom: 0 } : this.insets;
+      const left = full ? 0 : this.pageLeft();
+      const top = full ? 0 : this.pageTop();
       this.shown.setBounds({
-        x: left,
+        x: left + rail,
         y: top,
-        width: Math.max(0, width - left - right),
+        width: Math.max(0, width - left - right - rail),
         height: Math.max(0, height - top - bottom),
       });
     }
     if (this.split.length > 0) {
-      const { top, left, right, bottom } = this.insets;
-      const w = Math.max(0, width - left - right);
+      const { right, bottom } = full ? { right: 0, bottom: 0 } : this.insets;
+      const left = full ? 0 : this.pageLeft();
+      const top = full ? 0 : this.pageTop();
+      const origin = left + rail;
+      const w = Math.max(0, width - origin - right);
       const h = Math.max(0, height - top - bottom);
       for (const p of this.split) {
-        p.view.setBounds({ x: Math.round(left + p.left * w), y: Math.round(top + p.top * h), width: Math.round(p.width * w), height: Math.round(p.height * h) });
+        const away = this.parked ? PARKED_OFFSET : 0;
+        const x0 = Math.round(origin + p.left * w) + away;
+        const y0 = Math.round(top + p.top * h);
+        const x1 = Math.round(origin + (p.left + p.width) * w) + away;
+        const y1 = Math.round(top + (p.top + p.height) * h);
+        p.view.setBounds({ x: x0, y: y0, width: Math.max(0, x1 - x0), height: Math.max(0, y1 - y0) });
       }
     }
   }
 
+  private fullscreenTab: string | null = null;
+  private fullscreenWasOn = false;
+
+  setPageFullscreen(tabId: string, on: boolean): void {
+    if (this.base.isDestroyed()) return;
+    if (on) {
+      if (this.fullscreenTab === null) this.fullscreenWasOn = this.base.isFullScreen();
+      this.fullscreenTab = tabId;
+      this.base.setFullScreen(true);
+    } else {
+      if (this.fullscreenTab !== tabId) return;
+      this.fullscreenTab = null;
+      if (!this.fullscreenWasOn) this.base.setFullScreen(false);
+    }
+    this.layout();
+    this.send("tab-fullscreen", { id: tabId, fullscreen: on });
+  }
+
+  private topGlide = 0;
+  private leftGlide = 0;
+  private glideT: number | null = null;
+  private radiusStart = 0;
+  private shownRadius = 0;
+  private glideTimer: ReturnType<typeof setInterval> | null = null;
+  static readonly TOP_GLIDE_MS = 170;
+
+  private pageTop(): number {
+    return this.insets.top + this.contentPush + this.topGlide;
+  }
+
+  private pageLeft(): number {
+    return this.insets.left + this.leftGlide;
+  }
+
+  private stopGlide(): void {
+    if (this.glideTimer) clearInterval(this.glideTimer);
+    this.glideTimer = null;
+    this.topGlide = 0;
+    this.leftGlide = 0;
+    this.glideT = null;
+  }
+
+  private glide(fromTop: number, fromLeft: number, startRadius: number): void {
+    if (this.glideTimer) clearInterval(this.glideTimer);
+    this.topGlide = fromTop;
+    this.leftGlide = fromLeft;
+    this.radiusStart = startRadius;
+    this.glideT = 0;
+    const start = Date.now();
+    this.glideTimer = setInterval(() => {
+      if (this.base.isDestroyed()) {
+        if (this.glideTimer) clearInterval(this.glideTimer);
+        this.glideTimer = null;
+        return;
+      }
+      const t = Math.min(1, (Date.now() - start) / DriftWindow.TOP_GLIDE_MS);
+      const rest = Math.pow(1 - t, 3);
+      this.topGlide = Math.round(fromTop * rest);
+      this.leftGlide = Math.round(fromLeft * rest);
+      this.glideT = t;
+      this.layout();
+      if (t >= 1 && this.glideTimer) {
+        clearInterval(this.glideTimer);
+        this.glideTimer = null;
+        this.glideT = null;
+      }
+    }, 16);
+    this.glideTimer.unref?.();
+  }
+
   setInsets(insets: Insets): void {
+    const before = this.insets;
+    const sameFar = before.right === insets.right && before.bottom === insets.bottom;
+    const layoutChanged = before.layout !== undefined && insets.layout !== undefined && before.layout !== insets.layout;
+    const topMoved = before.top !== insets.top;
+    const leftGlides = layoutChanged && before.left !== insets.left;
+    const glides = this.shown !== null && sameFar && (topMoved || leftGlides) && (before.left === insets.left || leftGlides);
+    const shownTop = before.top + this.topGlide;
+    const shownLeft = before.left + this.leftGlide;
+    const startRadius = this.shownRadius;
     this.insets = insets;
+    if (glides) {
+      this.glide(shownTop - insets.top, leftGlides ? shownLeft - insets.left : 0, startRadius);
+      return;
+    }
+    this.stopGlide();
     this.layout();
   }
 
@@ -200,7 +492,6 @@ export class WindowManager {
   private readonly windows = new Map<string, DriftWindow>();
   private opened = 0;
 
-  /** "main" for the first window of the run, "win-2", "win-3"... for the ones after it. */
   nextLabel(): string {
     this.opened++;
     return this.opened === 1 ? "main" : `win-${this.opened}`;
@@ -210,9 +501,31 @@ export class WindowManager {
     return this.all().find((w) => w.label === label);
   }
 
+  private readonly closedHooks: ((win: DriftWindow) => void)[] = [];
+
+  onClosed(fn: (win: DriftWindow) => void): void {
+    this.closedHooks.push(fn);
+  }
+
+  private readonly addedHooks: ((win: DriftWindow) => void)[] = [];
+
+  onAdded(fn: (win: DriftWindow) => void): void {
+    this.addedHooks.push(fn);
+  }
+
   add(win: DriftWindow): void {
     this.windows.set(win.id, win);
-    win.base.on("closed", () => this.windows.delete(win.id));
+    for (const hook of this.addedHooks) hook(win);
+    win.base.on("closed", () => {
+      this.windows.delete(win.id);
+      for (const hook of this.closedHooks) {
+        try {
+          hook(win);
+        } catch (e) {
+          console.error("window close hook failed:", e);
+        }
+      }
+    });
   }
 
   get(id: string): DriftWindow | undefined {
@@ -223,12 +536,10 @@ export class WindowManager {
     return [...this.windows.values()];
   }
 
-  /** The window whose overlay is `wc`. */
   ofOverlay(wc: WebContents): DriftWindow | undefined {
     return this.all().find((w) => w.overlay?.webContents === wc);
   }
 
-  /** The window whose chrome view is `wc`. */
   ofChrome(wc: WebContents): DriftWindow | undefined {
     return this.all().find((w) => w.chrome.webContents === wc);
   }

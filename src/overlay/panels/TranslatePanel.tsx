@@ -9,52 +9,37 @@ import {
   translatePage,
   updateSettings,
   getSettings,
-} from "../../lib/tauriApi";
+} from "../../lib/ipcApi";
 import { languageName } from "../../lib/languageNames";
 import { t } from "../../i18n";
 
 export interface TranslatePayload {
   tabId: string;
-  /** Whether this tab is currently showing a translation. */
   translated: boolean;
-  /** The direction on the page right now, when it is translated. */
   applied?: { source: string; target: string } | null;
-  /** Detected page language, or null when it could not be told. */
   source: string | null;
-  /** The language the reader normally wants. */
   target: string;
-  /** The page's host, for "never translate this site". */
   host?: string | null;
 }
 
-/**
- * Language picker for page translation.
- *
- * An overlay panel rather than a CSS dropdown in the toolbar: a tab's content
- * is its own OS-level webview stacked over the chrome, so anything the chrome
- * draws below the toolbar is covered by it.
- *
- * The list is the real catalogue, not a hardcoded set. Which languages exist
- * and which are already on disk is a fact about this machine, and a fixed list
- * of six could only ever be wrong about it — it offered directions that would
- * silently pull 20 MB and hid the hundred others entirely.
- */
 export function TranslatePanel({ payload }: { payload: TranslatePayload }) {
   const [models, setModels] = useState<TranslationModel[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  // Both lists from settings, edited here in place: "always translate this
-  // language" and "never translate this site" used to exist only as a list
-  // buried in Settings, far from the page they were about.
   const [autoLanguages, setAutoLanguages] = useState<string[] | null>(null);
   const [neverSites, setNeverSites] = useState<string[] | null>(null);
 
   useEffect(() => {
-    void getSettings().then((s) => {
-      setAutoLanguages(s.translationAutoLanguages ?? []);
-      setNeverSites(s.translationNeverSites ?? []);
-    });
+    void getSettings()
+      .then((s) => {
+        setAutoLanguages(s.translationAutoLanguages ?? []);
+        setNeverSites(s.translationNeverSites ?? []);
+      })
+      .catch(() => {
+        setAutoLanguages([]);
+        setNeverSites([]);
+      });
   }, []);
 
   function toggleAuto(lang: string) {
@@ -77,10 +62,6 @@ export function TranslatePanel({ payload }: { payload: TranslatePayload }) {
       .catch((e) => setError(String(e)));
   }, []);
 
-  // Only directions *out of* this page's language are worth showing: the page
-  // is what it is, so the choice is which language to read it in. Without a
-  // detected source there is nothing to narrow by, and the full catalogue is
-  // the honest fallback.
   const { ready, available } = useMemo(() => {
     const all = (models ?? []).filter((m) => !payload.source || m.from === payload.source);
     const needle = filter.trim().toLowerCase();
@@ -89,7 +70,6 @@ export function TranslatePanel({ payload }: { payload: TranslatePayload }) {
       `${languageName(m.to)} ${languageName(m.from)} ${m.from} ${m.to}`
         .toLowerCase()
         .includes(needle);
-    // The language the button currently translates into goes first.
     const current = (m: TranslationModel) => (m.to === payload.target ? 0 : 1);
     const byCurrent = (a: TranslationModel, b: TranslationModel) => current(a) - current(b);
     return {
@@ -99,21 +79,12 @@ export function TranslatePanel({ payload }: { payload: TranslatePayload }) {
   }, [models, filter, payload.source, payload.target]);
 
   function run(m: TranslationModel) {
-    // Fired without awaiting and the panel closes at once: a real page takes
-    // seconds, and holding the menu over the page being waited for helps
-    // nobody. Progress shows on the toolbar button.
     void translatePage(payload.tabId, m.from, m.to).catch(() => {});
-    // The language picked here becomes the one the button and the selection
-    // bubble translate into from now on. Picking English here and then
-    // finding the next page — and every selected phrase — still headed for
-    // the old target read as the translator ignoring the choice.
     if (m.to !== payload.target) void updateSettings({ translationTargetLang: m.to }).catch(() => {});
     void hideOverlay();
   }
 
   async function drop(m: TranslationModel, event: React.MouseEvent) {
-    // Stops the row's own click, which would start a translation with the
-    // model that is being deleted.
     event.stopPropagation();
     setBusy(`${m.from}${m.to}`);
     try {
@@ -262,8 +233,6 @@ function key(m: TranslationModel) {
   return `${m.from}${m.to}`;
 }
 
-// Always the whole direction. A bare "English" did not say whether it meant
-// "from English" or "into English", nor what the page was detected as.
 function label(m: TranslationModel) {
   return `${languageName(m.from)} → ${languageName(m.to)}`;
 }
@@ -342,7 +311,6 @@ const directionStyle: React.CSSProperties = {
   fontSize: 12.5,
 };
 
-/** The row for the language the button currently translates into. */
 const currentRowStyle: React.CSSProperties = {
   background: "var(--accent-soft)",
   color: "var(--accent)",

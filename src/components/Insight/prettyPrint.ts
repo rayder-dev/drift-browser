@@ -1,18 +1,10 @@
 import { tokenizeCss, tokenizeJs, type Language, type Token } from "./syntax";
 
-// The `{}` button: lays minified code out one statement per line, and keeps
-// track of where each new line came from, so breakpoints set in the
-// formatted text land on the right spot of the code the page actually runs
-// and a pause there shows on the right formatted line.
-
 export interface Pretty {
   text: string;
-  /** For each line of `text`: the offset in the original source of the
-   * first token on it. Non-decreasing. */
   lineOffsets: number[];
 }
 
-/** Line/column <-> offset conversion for one text. */
 export class LineIndex {
   private starts: number[] = [0];
 
@@ -40,7 +32,6 @@ export class LineIndex {
   }
 }
 
-/** The formatted line an original offset falls on. */
 export function formattedLineOf(pretty: Pretty, originalOffset: number): number {
   const offsets = pretty.lineOffsets;
   let lo = 0;
@@ -53,7 +44,6 @@ export function formattedLineOf(pretty: Pretty, originalOffset: number): number 
   return lo;
 }
 
-/** Whether code looks minified enough to offer formatting for it. */
 export function looksMinified(text: string): boolean {
   if (text.length < 2000) return false;
   const lines = text.split("\n", 200);
@@ -117,8 +107,6 @@ function isOperand(t: Token | undefined): boolean {
 function formatJs(src: string): Pretty {
   const tokens = tokenizeJs(src).filter((t) => t.kind !== "space" && t.kind !== "newline");
   const w = new Writer();
-  // What each open bracket is: a block/object `{`, a call/group `(` — with
-  // whether it is a `for (…)` header, where `;` does not end a line — or `[`.
   const stack: { char: string; forHeader: boolean }[] = [];
   let ternary = 0;
   let prev: Token | undefined;
@@ -148,7 +136,6 @@ function formatJs(src: string): Pretty {
         w.write("{", t.start);
         stack.push({ char: "{", forHeader: false });
         if (next && next.text === "}") {
-          // `{}` stays as it is.
           w.write("}", next.start);
           stack.pop();
           i++;
@@ -180,7 +167,6 @@ function formatJs(src: string): Pretty {
       } else if (text === ")" || text === "]") {
         stack.pop();
         w.write(text, t.start);
-        // `if (x) y;` keeps going on the same line; a space separates them.
         if (next && (next.kind === "ident" || next.kind === "keyword" || next.kind === "string" || next.kind === "number")) w.space();
       } else if (text === ";") {
         w.write(";", t.start);
@@ -206,7 +192,6 @@ function formatJs(src: string): Pretty {
         if (!w.atLineStart && prev && prev.text !== "(" && prev.text !== "[" && prev.text !== "!" && prev.text !== "...") w.space();
         w.write(text, t.start);
       } else if ((text === "+" || text === "-") && !isOperand(prev)) {
-        // Unary: `-1`, `x = +y`.
         if (!w.atLineStart && prev && prev.text !== "(" && prev.text !== "[") w.space();
         w.write(text, t.start);
       } else if (text === ":") {
@@ -226,7 +211,6 @@ function formatJs(src: string): Pretty {
         w.space();
       }
     } else {
-      // Words, numbers, strings, regular expressions.
       if (!w.atLineStart && prev) {
         const glued = prev.text === "(" || prev.text === "[" || prev.text === "." || prev.text === "?." || prev.text === "!" || prev.text === "~" || prev.text === "..." ||
           ((prev.text === "+" || prev.text === "-") && !isOperand(prevPrev)) ||
@@ -234,8 +218,6 @@ function formatJs(src: string): Pretty {
         if (!glued) w.space();
       }
       w.write(text, t.start);
-      // `case x:` and labels read better on a line of their own, but the
-      // colon is handled as an operator; nothing more to do here.
     }
     prevPrev = prev;
     prev = t;

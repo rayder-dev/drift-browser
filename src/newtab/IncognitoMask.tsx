@@ -1,19 +1,7 @@
 import { useEffect, useState } from "react";
 import styles from "./NewTabPage.module.css";
 
-/**
- * The incognito mask (Lucide's `VenetianMask`, redrawn so one eye can move),
- * which winks when the tab is shown: once a moment after the page loads and
- * again each time the tab comes back to the front.
- *
- * The right eye is its own path so the wink is only that eye drawing itself
- * shut and open again (`maskWink` in NewTabPage.module.css); under
- * prefers-reduced-motion the global rule in theme.css makes it instant, so it
- * simply stays open.
- */
 export function IncognitoMask({ size = 30 }: { size?: number }) {
-  // Changing the key restarts the animation: a tab that was hidden and is
-  // shown again is a tab someone just walked back into.
   const [round, setRound] = useState(0);
   useEffect(() => {
     const onShow = () => {

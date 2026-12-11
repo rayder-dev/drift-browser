@@ -3,14 +3,12 @@ import { INVOKE_CHANNEL, type InvokeRequest, type PageKind } from "../../shared/
 import { pageKindOf } from "../security";
 import { record, str, type Validator } from "./validate";
 
-/** Who is calling, handed to every handler. */
 export interface CallContext {
   sender: WebContents;
   kind: PageKind;
 }
 
 export interface CommandDef<A, R> {
-  /** Page kinds allowed to call this command. The per-page ACL of the old build. */
   allow: readonly PageKind[];
   validate: Validator<A>;
   handler: (args: A, ctx: CallContext) => R | Promise<R>;
@@ -34,10 +32,6 @@ export class CommandRegistry {
     return [...this.commands.keys()].sort();
   }
 
-  /**
-   * Runs one call after the four checks: trusted sender frame, page kind,
-   * command exists and allows that kind, arguments valid.
-   */
   async dispatch(sender: WebContents, senderUrl: string, isMainFrame: boolean, req: unknown): Promise<unknown> {
     if (!isMainFrame) throw new Error("ipc: sub-frames may not call commands");
     const kind = pageKindOf(senderUrl);
@@ -48,10 +42,17 @@ export class CommandRegistry {
     if (!def) throw new Error(`ipc: unknown command ${cmd}`);
     if (!def.allow.includes(kind)) throw new Error(`ipc: ${cmd} is not allowed from a ${kind} page`);
     const args = (def.validate as Validator<unknown>)(r.args);
-    return (def.handler as (a: unknown, c: CallContext) => unknown)(args, { sender, kind });
+    if (process.env.DRIFT_TRACE && process.env.DRIFT_TRACE.split(",").includes(cmd)) console.log("CMD", cmd, (JSON.stringify(args) ?? "").slice(0, 400));
+    const run = def.handler as (a: unknown, c: CallContext) => unknown;
+    if (process.env.DRIFT_TIMING !== "1" || process.uptime() > 6) return run(args, { sender, kind });
+    const began = performance.now();
+    const done = (note: string) => console.info(`[startup]  ${String(Math.round(process.uptime() * 1000)).padStart(5)} ms  cmd ${cmd} ${note} ${(performance.now() - began).toFixed(0)} ms`);
+    const out = run(args, { sender, kind });
+    if (out instanceof Promise) return out.finally(() => done("async"));
+    done("sync");
+    return out;
   }
 
-  /** Installs the single IPC channel. `isOurUi` limits it to webContents we created as UI. */
   install(isOurUi: (wc: WebContents) => boolean): void {
     ipcMain.handle(INVOKE_CHANNEL, (e, req: unknown) => {
       if (!isOurUi(e.sender)) throw new Error("ipc: sender is not a browser UI view");

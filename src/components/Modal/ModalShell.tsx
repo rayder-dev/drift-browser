@@ -1,13 +1,14 @@
 import { ReactNode, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { invoke } from "@ipc/core";
+import { getCurrentWebview } from "@ipc/webview";
 import { MODAL_LAYER } from "./modalLayers";
 import styles from "./ModalShell.module.css";
 import { t } from "../../i18n";
 
-/** Elements that can hold focus. Used to find the trap's boundaries; the
- * `:not([disabled])` / `[tabindex="-1"]` filtering matters because a
- * disabled or programmatically-focusable control must not become the wrap
- * point. */
+const openDialogs: { seq: number }[] = [];
+let nextDialogSeq = 0;
+
 const FOCUSABLE = [
   "a[href]",
   "button:not([disabled])",
@@ -16,36 +17,18 @@ const FOCUSABLE = [
   "textarea:not([disabled])",
   '[tabindex]:not([tabindex="-1"])',
 ]
-  // Explicitly-hidden nodes are excluded in the selector rather than by
-  // measuring layout afterwards: `offsetParent` is null for any
-  // `position: fixed` subtree (which is exactly what a modal is), so
-  // filtering on it silently emptied the list and collapsed the trap.
   .map((sel) => `${sel}:not([hidden]):not([aria-hidden="true"])`)
   .join(",");
 
 export interface ModalShellProps {
   open: boolean;
   onClose: () => void;
-  /** Accessible name for the dialog. */
   label: string;
   children: ReactNode;
-  /** Stacking order. Modals that can legitimately be open at the same time
-   * must differ here, or which one is on top comes down to DOM order — see
-   * `MODAL_LAYER`. */
   layer?: number;
   className?: string;
 }
 
-/** Full-window modal with the focus behaviour a dialog is required to have:
- * focus moves into it on open, Tab and Shift+Tab cycle within it, Escape
- * closes it, and focus returns to whatever opened it on close.
- *
- * None of that existed before — a repo-wide search for focus restoration
- * found nothing, so Tab walked straight out of an open dialog into the
- * chrome behind it, and closing a dialog dropped focus back to `<body>`,
- * losing a keyboard user's place entirely. Centralising it here means every
- * modal gets the same behaviour rather than each re-implementing a subset.
- */
 export function ModalShell({
   open,
   onClose,
@@ -55,26 +38,40 @@ export function ModalShell({
   className,
 }: ModalShellProps) {
   const panelRef = useRef<HTMLDivElement>(null);
-  // Captured at open time so focus can be handed back to the exact control
-  // that raised the dialog.
   const restoreRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
     restoreRef.current = document.activeElement as HTMLElement | null;
+    const fromPage = !document.hasFocus();
 
-    // Prefer the first genuinely interactive control; fall back to the
-    // panel itself (which is `tabIndex={-1}`) so focus is never left
-    // outside the dialog even when it has no controls yet.
     const panel = panelRef.current;
     const first = panel?.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? panel)?.focus();
+    void getCurrentWebview()
+      .setFocus()
+      .catch(() => {});
 
     return () => {
-      // `isConnected` guards the case where the trigger itself was removed
-      // while the dialog was open (e.g. closing the tab it belonged to).
+      if (fromPage) {
+        void invoke("focus_page").catch(() => {});
+        return;
+      }
       const target = restoreRef.current;
       if (target?.isConnected) target.focus();
+    };
+  }, [open]);
+
+  const tokenRef = useRef<{ seq: number }>({ seq: 0 });
+  if (open && tokenRef.current.seq === 0) tokenRef.current.seq = ++nextDialogSeq;
+  useEffect(() => {
+    if (!open) return;
+    const token = tokenRef.current;
+    openDialogs.push(token);
+    return () => {
+      token.seq = 0;
+      const at = openDialogs.indexOf(token);
+      if (at >= 0) openDialogs.splice(at, 1);
     };
   }, [open]);
 
@@ -82,6 +79,8 @@ export function ModalShell({
     if (!open) return;
 
     function onKeyDown(e: KeyboardEvent) {
+      if (openDialogs.some((other) => other.seq > tokenRef.current.seq)) return;
+      if (e.isComposing) return;
       if (e.key === "Escape") {
         e.stopPropagation();
         onClose();
@@ -93,8 +92,6 @@ export function ModalShell({
       if (!panel) return;
       const focusable = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
       if (focusable.length === 0) {
-        // Nothing to cycle between — keep focus on the panel rather than
-        // letting Tab escape into the page behind.
         e.preventDefault();
         panel.focus();
         return;
@@ -111,14 +108,11 @@ export function ModalShell({
         e.preventDefault();
         first.focus();
       } else if (active && !panel.contains(active)) {
-        // Focus already escaped (a click landed outside, say) — pull it back.
         e.preventDefault();
         first.focus();
       }
     }
 
-    // Capture phase so the dialog sees Escape/Tab before the app-wide
-    // shortcut listener in useGlobalShortcuts does.
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [open, onClose]);
@@ -127,10 +121,6 @@ export function ModalShell({
 
   return createPortal(
     <div className={styles.overlay} style={{ zIndex: layer }}>
-      {/* The dimmed backdrop is a real button rather than a click handler on
-          a div: it is a genuine control ("dismiss this dialog"), and as a
-          button it is announced and operable instead of being a silent
-          click target only a mouse could use. */}
       <button
         type="button"
         className={styles.backdrop}

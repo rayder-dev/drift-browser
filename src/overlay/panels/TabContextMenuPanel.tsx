@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import {
+  AppWindow,
   ChevronRight,
+  Columns2,
   CopyPlus,
   Group,
   MoonStar,
@@ -12,12 +14,12 @@ import {
   VenetianMask,
   XCircle,
 } from "lucide-react";
-import { emitTo } from "@tauri-apps/api/event";
+import { emitTo } from "@ipc/event";
 import {
   getTabAutoReload,
   hideOverlay,
   setTabAutoReload,
-} from "../../lib/tauriApi";
+} from "../../lib/ipcApi";
 import { GROUP_COLORS } from "../../lib/tabGroups";
 import styles from "../../components/Toolbar/OverflowMenu.module.css";
 
@@ -35,12 +37,12 @@ export interface TabContextPayload {
   suspended: boolean;
   suspensionDisabled: boolean;
   muted: boolean;
+  inSplit: boolean;
+  canSplit: boolean;
+  canDetach: boolean;
 }
 
 
-/** Intervals worth offering. Below ten seconds a page barely finishes
- * loading before the next reload starts, which is not watching a page but
- * hammering it. */
 const RELOAD_INTERVALS: { label: string; seconds: number | null }[] = [
   { label: N_("Off"), seconds: null },
   { label: N_("Every 10 seconds"), seconds: 10 },
@@ -57,9 +59,6 @@ function reloadLabel(seconds: number | null): string {
 export function TabContextMenuPanel({ payload }: { payload: TabContextPayload }) {
   const [showGroupPicker, setShowGroupPicker] = useState(false);
   const [showReloadPicker, setShowReloadPicker] = useState(false);
-  // Read from Rust rather than carried in the payload: the menu is opened
-  // from the tab strip, which has no reason to know about reload timers, and
-  // this is one call on a menu that is already open.
   const [reloadEvery, setReloadEvery] = useState<number | null>(null);
 
   useEffect(() => {
@@ -78,10 +77,6 @@ export function TabContextMenuPanel({ payload }: { payload: TabContextPayload })
     void emitTo(windowLabel(), "tab-context-action", { action: "add-to-group", tabId: payload.tabId, groupId });
   }
 
-  // Picking a color both sets it and confirms the group creation — no
-  // separate "Create" button needed, so choosing a color is the one click
-  // that commits whatever name is currently typed (or the "New Group"
-  // default if the user didn't touch it).
   function createGroup(color: string) {
     void hideOverlay();
     void emitTo(windowLabel(), "tab-context-action", {
@@ -96,8 +91,6 @@ export function TabContextMenuPanel({ payload }: { payload: TabContextPayload })
     <div
       className={styles.menu}
       role="menu"
-      // While a group is being chosen or made, everything that is not part of
-      // that is dimmed a little (see `.menu[data-focus]` in OverflowMenu.module.css).
       data-focus={showGroupPicker && payload.groupId === null ? "" : undefined}
       style={{ position: "static", inset: "auto", width: "100%", height: "auto" }}
     >
@@ -115,6 +108,20 @@ export function TabContextMenuPanel({ payload }: { payload: TabContextPayload })
         {payload.pinned ? <PinOff size={14} strokeWidth={2.25} /> : <Pin size={14} strokeWidth={2.25} />}
         {payload.pinned ? t("Unpin tab") : t("Pin tab")}
       </button>
+
+      {payload.canDetach && (
+        <button
+          className={styles.item}
+          role="menuitem"
+          onClick={() => {
+            void hideOverlay();
+            void emitTo(windowLabel(), "tab-context-action", { action: "open-in-new-window", tabId: payload.tabId });
+          }}
+        >
+          <AppWindow size={14} strokeWidth={2.25} />
+          {t("Open in new window")}
+        </button>
+      )}
 
       <button
         className={styles.item}
@@ -244,9 +251,6 @@ export function TabContextMenuPanel({ payload }: { payload: TabContextPayload })
             onClick={() => {
               setReloadEvery(interval.seconds);
               setShowReloadPicker(false);
-              // Not hiding the whole overlay: choosing an interval is the
-              // kind of thing people adjust twice in a row, and a menu that
-              // vanishes after each attempt has to be reopened to correct it.
               void setTabAutoReload(payload.tabId, interval.seconds);
             }}
           >
@@ -282,6 +286,23 @@ export function TabContextMenuPanel({ payload }: { payload: TabContextPayload })
         {payload.suspensionDisabled ? <MoonStar size={14} strokeWidth={2.25} /> : <Sun size={14} strokeWidth={2.25} />}
         {payload.suspensionDisabled ? t("Allow auto-suspend") : t("Never suspend this tab")}
       </button>
+
+      {payload.canSplit && (
+        <button
+          className={styles.item}
+          role="menuitem"
+          onClick={() => {
+            void hideOverlay();
+            void emitTo(windowLabel(), "tab-context-action", {
+              action: payload.inSplit ? "remove-from-split" : "split-with",
+              tabId: payload.tabId,
+            });
+          }}
+        >
+          <Columns2 size={14} strokeWidth={2.25} />
+          {payload.inSplit ? t("Remove from split view") : t("Open in split view")}
+        </button>
+      )}
 
       <button
         className={styles.item}

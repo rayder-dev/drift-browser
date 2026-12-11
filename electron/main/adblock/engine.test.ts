@@ -95,6 +95,34 @@ describe("cosmetic", () => {
   });
 });
 
+describe("fetched lists", () => {
+  it("block and hide like the bundled ones but may not use the scriptlets reserved for trusted lists", () => {
+    const resources = loadBundledRules(path.resolve("electron/assets/adblock")).resources;
+    const list = [
+      "||fetched-ads.example^",
+      "example.com##+js(trusted-set-cookie, fetchedMarkerFlag, 1)",
+      "example.com##+js(set-constant, plainMarkerFlag, false)",
+      "example.com##.fetched-banner",
+      "",
+    ].join("\n");
+    const { trusted, untrusted } = loadBundledRules(path.resolve("electron/assets/adblock"), list);
+    expect(trusted).not.toContain("fetched-ads.example");
+    expect(untrusted).toBe(list);
+    const e = new AdblockEngine();
+    e.setBundledResources(resources);
+    e.replaceRules({ trusted, untrusted });
+    expect(e.checkRequest("https://fetched-ads.example/a.js", "https://news.test/", "script", "GET", null).kind).not.toBe("allow");
+    const page = e.pageResources("https://example.com/");
+    expect(page.css).toContain(".fetched-banner");
+    expect(page.scriptlets).not.toContain("fetchedMarkerFlag");
+    expect(page.scriptlets).toContain("plainMarkerFlag");
+    const shipped = new AdblockEngine();
+    shipped.setBundledResources(resources);
+    shipped.replaceRules({ trusted: list, untrusted: "" });
+    expect(shipped.pageResources("https://example.com/").scriptlets).toContain("fetchedMarkerFlag");
+  });
+});
+
 describe("bundled rules", () => {
   it("load, build an engine and block a well-known tracker", () => {
     const { trusted, resources } = loadBundledRules(path.resolve("electron/assets/adblock"));

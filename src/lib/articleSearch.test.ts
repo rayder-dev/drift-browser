@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { articleText, blockText, searchArticles, snippetAround } from "./articleSearch";
-import type { ReadingBlock, SavedArticle } from "./tauriApi";
+import type { ReadingBlock, SavedArticle } from "./ipcApi";
 
 function article(over: Partial<SavedArticle>): SavedArticle {
   return {
@@ -19,8 +19,6 @@ const paragraph = (text: string): ReadingBlock => ({ type: "paragraph", text });
 
 describe("blockText", () => {
   it("reads an image's alt, which describes the picture, and not its src", () => {
-    // A CDN path matches on fragments of unrelated words; the alt is the
-    // author's own description and is what someone is actually searching for.
     const image: ReadingBlock = {
       type: "image",
       src: "https://cdn.example.com/rust-hero-2019.png",
@@ -77,7 +75,6 @@ describe("snippetAround", () => {
 
 describe("searchArticles", () => {
   it("finds an article by a word that appears only in its body", () => {
-    // The whole point: the text was already stored and was not being read.
     const found = article({
       id: "found",
       title: "Untitled note",
@@ -135,7 +132,6 @@ describe("searchArticles", () => {
   });
 
   it("returns everything untouched for an empty query", () => {
-    // Re-sorting here would silently change the page's default view.
     const list = [article({ id: "a" }), article({ id: "b" })];
 
     expect(searchArticles(list, "   ").map((r) => r.article.id)).toEqual(["a", "b"]);

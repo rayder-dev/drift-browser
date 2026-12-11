@@ -7,14 +7,12 @@ import { noArgs, optStr, record, str } from "../ipc/validate";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PRUNE_EVERY_MS = 6 * 60 * 60 * 1000;
 
-/** Optional whole number in a range, as the old u32 arguments were. */
 function optCount(v: unknown, max: number): number | undefined {
   if (v === undefined || v === null) return undefined;
   if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > max) throw new Error("expected a small whole number");
   return v;
 }
 
-/** Port of src-tauri/src/commands/history.rs (export and import follow with the file dialogs). */
 export function registerHistoryCommands(engine: BrowserEngine, history: HistoryStore, index?: Pick<PageIndexStore, "clear" | "removeUrl">): void {
   const everywhere = ["chrome", "overlay", "internal"] as const;
 
@@ -33,6 +31,7 @@ export function registerHistoryCommands(engine: BrowserEngine, history: HistoryS
     handler: () => {
       history.clear();
       index?.clear();
+      engine.broadcast("history-changed", null);
     },
   });
 
@@ -56,16 +55,13 @@ export function registerHistoryCommands(engine: BrowserEngine, history: HistoryS
     },
     handler: (a) => {
       const removed = history.removeVisit(a.url, a.visitedAt);
+      if (removed && !history.hasUrl(a.url)) index?.removeUrl(a.url);
       if (removed) engine.broadcast("history-changed", null);
       return removed;
     },
   });
 }
 
-/**
- * Puts the pages tabs go to into history. Private tabs and the browser's own pages are left out,
- * and the real title replaces the stand-in host name once the page has one.
- */
 export function recordVisits(engine: BrowserEngine, history: HistoryStore): void {
   engine.tabs.on("navigated", (tab) => {
     if (!tab.incognito && isWebContent(tab.url)) history.record(tab.url, tab.title);
@@ -75,11 +71,6 @@ export function recordVisits(engine: BrowserEngine, history: HistoryStore): void
   });
 }
 
-/**
- * Deletes visits older than the retention the person chose (0 means keep everything), shortly
- * after start and then every six hours. `onPruned` gets the addresses that remain, so other
- * stores built on history (the page-text index) can drop what is gone.
- */
 export function startHistoryRetention(
   engine: BrowserEngine,
   history: HistoryStore,

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { aggregate, cookieApplies, normaliseHost, parentHost, rangeMs, toSiteCookie, visitedOrigins, type SiteCookie } from "./siteData";
+import { aggregate, cookieApplies, cookieToSet, normaliseHost, parentHost, rangeMs, toSiteCookie, visitedOrigins, type SiteCookie } from "./siteData";
 
 const cookie = (over: Partial<SiteCookie>): SiteCookie => ({ name: "n", value: "v", domain: "a.test", path: "/", expires: null, secure: false, httpOnly: false, ...over });
 
@@ -46,6 +46,15 @@ describe("site data", () => {
     expect(rangeMs("week")).toBe(604_800_000);
     expect(rangeMs("month")).toBe(2_592_000_000);
     expect(rangeMs("all")).toBeNull();
+  });
+  it("an edited host-only cookie stays host-only and keeps its SameSite rule", () => {
+    const edit = { domain: "a.test", name: "sid", value: "2", path: "/", expires: null, secure: true, httpOnly: true };
+    const set = cookieToSet(edit, { sameSite: "no_restriction" });
+    expect(set.domain).toBeUndefined();
+    expect(set).toMatchObject({ url: "https://a.test/", name: "sid", value: "2", sameSite: "no_restriction" });
+    expect(cookieToSet({ ...edit, domain: ".a.test", secure: false }, undefined)).toMatchObject({ url: "http://a.test/", domain: ".a.test" });
+    expect(cookieToSet(edit, { sameSite: "unspecified" }).sameSite).toBeUndefined();
+    expect(cookieToSet({ ...edit, expires: 99 }, undefined).expirationDate).toBe(99);
   });
   it("visited origins are the http and https form of each web address, once", () => {
     expect(visitedOrigins(["https://a.test/x", "http://a.test:8080/y", "https://a.test/z", "browser://settings", "not a url"]).sort()).toEqual(

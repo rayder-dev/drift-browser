@@ -2,12 +2,10 @@
   display: flex;
   align-items: center;
   height: var(--titlebar-height);
-  /* A little left of where it was (10px): the first tab sits closer to the
-     window's edge. */
   padding: 0 4px 0 3px;
   background: var(--bg-app);
   flex-shrink: 0;
-  transition: var(--transition-theme);
+  transition: var(--transition-theme), height var(--duration-slow) var(--ease-out);
 }
 
 .dragRegion {
@@ -27,7 +25,6 @@
   margin-bottom: 4px;
 }
 
-/* Compact interface: window buttons shrink with the 32px title bar. */
 :global([data-compact]) .button {
   width: 26px;
   height: 26px;

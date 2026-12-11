@@ -4,7 +4,6 @@ import { noArgs, record, str } from "../ipc/validate";
 import { clampBlocks, clampHeading, type SavedArticlesStore } from "../reading/articles";
 
 const UI = ["chrome", "overlay", "internal"] as const;
-/** Width the reading panel takes on the right of the page; the same as the panel's own CSS width. */
 export const READING_PANEL_WIDTH = 400;
 const MAX_FEEDS_PER_PAGE = 10;
 const MAX_FEED_TITLE_CHARS = 200;
@@ -14,7 +13,6 @@ export interface Feed {
   title: string;
 }
 
-/** What is worth keeping out of what a page reported: web addresses only, no repeats, at most ten, short titles. */
 export function sanitizeFeeds(raw: unknown): Feed[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
@@ -29,16 +27,7 @@ export function sanitizeFeeds(raw: unknown): Feed[] {
   return out;
 }
 
-/**
- * Reading mode, saved articles and feed discovery. Port of reader_mode.rs, commands/saved_articles.rs
- * and the feeds half of commands/navigation.rs. `panelOpen` holds the windows whose reading panel is
- * showing: the page makes room for it on the right.
- */
 export function registerReadingCommands(engine: BrowserEngine, articles: SavedArticlesStore, panelOpen: Set<string>): void {
-  // ---- reading mode -----------------------------------------------------------------------------
-
-  // Tabs asked for their article and not yet answered. The extraction call is open to every page, so a
-  // page in another tab must not be able to put its own "article" into the panel unprompted.
   const awaiting = new Set<string>();
 
   engine.commands.register("open_reading_mode", {
@@ -51,7 +40,14 @@ export function registerReadingCommands(engine: BrowserEngine, articles: SavedAr
       awaiting.add(a.id);
       panelOpen.add(windowId);
       engine.relayout();
-      await wc.executeJavaScript(INJECTED.readingExtract);
+      try {
+        await wc.executeJavaScript(INJECTED.readingExtract);
+      } catch (e) {
+        awaiting.delete(a.id);
+        panelOpen.delete(windowId);
+        engine.relayout();
+        throw e;
+      }
     },
   });
 
@@ -60,7 +56,7 @@ export function registerReadingCommands(engine: BrowserEngine, articles: SavedAr
     validate: noArgs,
     handler: (_a, ctx) => {
       const win = engine.windowOf(ctx.sender);
-      awaiting.clear();
+      if (win) for (const tabId of [...awaiting]) if (engine.tabs.windowIdOf(tabId) === win.id) awaiting.delete(tabId);
       if (win) panelOpen.delete(win.id);
       engine.relayout();
     },
@@ -76,8 +72,6 @@ export function registerReadingCommands(engine: BrowserEngine, articles: SavedAr
     });
   });
   engine.tabs.on("closed", (id) => awaiting.delete(id));
-
-  // ---- saved articles ---------------------------------------------------------------------------
 
   const changed = () => engine.broadcast("saved-articles-changed", null);
   engine.commands.register("save_article", {
@@ -112,10 +106,7 @@ export function registerReadingCommands(engine: BrowserEngine, articles: SavedAr
     },
   });
 
-  // ---- feeds ------------------------------------------------------------------------------------
-
   const feeds = new Map<string, Feed[]>();
-  // A new page starts with no feeds; the detection script runs once it has settled.
   engine.tabs.on("loading", (id, windowId, loading) => {
     if (loading) {
       if (feeds.delete(id)) engine.windows.get(windowId)?.send("tab-feeds-changed", { id, feeds: [] });

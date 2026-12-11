@@ -2,18 +2,17 @@ import { screen } from "electron";
 import type { BrowserEngine } from "../engine/BrowserEngine";
 import { noArgs, record, str } from "../ipc/validate";
 import { parseLaunch } from "../launch/launch";
+import { mark } from "../startupTiming";
 
 const EVENT_NAME = /^[a-z0-9:_-]{1,64}$/;
 const LABEL = /^(main|win-\d+|tab-[A-Za-z0-9-]+)$/;
 
-/** The web address the browser was started with (`drift https://…`), handed over once to the first window. */
 function launchUrlFrom(argv: string[]): string | null {
   const target = parseLaunch(argv);
   return target?.kind === "page" ? target.url : null;
 }
 
-/** Window and page-to-page commands the UI uses from its first moments. */
-export function registerWindowCommands(engine: BrowserEngine): void {
+export function registerWindowCommands(engine: BrowserEngine): { ready(): boolean; wait(url: string): void } {
   const chromeOnly = ["chrome"] as const;
   const everywhere = ["chrome", "overlay", "internal"] as const;
   const windowOf = (sender: Electron.WebContents) => {
@@ -22,8 +21,14 @@ export function registerWindowCommands(engine: BrowserEngine): void {
     return win;
   };
 
-  // The UI has drawn itself: show the window (it was created hidden).
-  engine.commands.register("chrome_ready", { allow: chromeOnly, validate: noArgs, handler: (_a, ctx) => windowOf(ctx.sender).reveal() });
+  engine.commands.register("chrome_ready", {
+    allow: chromeOnly,
+    validate: noArgs,
+    handler: (_a, ctx) => {
+      mark("UI drew itself, window shown");
+      windowOf(ctx.sender).reveal();
+    },
+  });
 
   engine.commands.register("window_is_maximized", { allow: everywhere, validate: noArgs, handler: (_a, ctx) => windowOf(ctx.sender).base.isMaximized() });
 
@@ -31,8 +36,13 @@ export function registerWindowCommands(engine: BrowserEngine): void {
     allow: everywhere,
     validate: noArgs,
     handler: (_a, ctx) => {
-      const { x, y } = windowOf(ctx.sender).base.getContentBounds();
-      return { x, y };
+      const p = windowOf(ctx.sender).base.getContentBounds();
+      if (process.platform === "win32" || process.platform === "linux") {
+        const physical = screen.dipToScreenPoint({ x: p.x, y: p.y });
+        return { x: Math.round(physical.x), y: Math.round(physical.y) };
+      }
+      const f = screen.getDisplayNearestPoint({ x: p.x, y: p.y }).scaleFactor;
+      return { x: Math.round(p.x * f), y: Math.round(p.y * f) };
     },
   });
 
@@ -46,8 +56,8 @@ export function registerWindowCommands(engine: BrowserEngine): void {
     },
   });
 
-  // `close` asks the page first (it saves the open tabs); `destroy` closes for good.
   engine.commands.register("window_close", { allow: chromeOnly, validate: noArgs, handler: (_a, ctx) => windowOf(ctx.sender).base.close() });
+  engine.commands.register("window_close_ack", { allow: chromeOnly, validate: noArgs, handler: (_a, ctx) => windowOf(ctx.sender).acknowledgeClose() });
   engine.commands.register("window_destroy", { allow: chromeOnly, validate: noArgs, handler: (_a, ctx) => windowOf(ctx.sender).destroy() });
 
   engine.commands.register("cursor_position", {
@@ -55,13 +65,26 @@ export function registerWindowCommands(engine: BrowserEngine): void {
     validate: noArgs,
     handler: () => {
       const p = screen.getCursorScreenPoint();
-      const f = screen.getPrimaryDisplay().scaleFactor;
-      // Physical pixels, as the UI's maths (together with the window position) expects.
+      if (process.platform === "win32" || process.platform === "linux") {
+        const physical = screen.dipToScreenPoint(p);
+        return { x: Math.round(physical.x), y: Math.round(physical.y) };
+      }
+      const f = screen.getDisplayNearestPoint(p).scaleFactor;
       return { x: Math.round(p.x * f), y: Math.round(p.y * f) };
     },
   });
 
   engine.commands.register("webview_set_focus", { allow: everywhere, validate: noArgs, handler: (_a, ctx) => ctx.sender.focus() });
+  engine.commands.register("focus_page", {
+    allow: ["chrome", "internal"],
+    validate: noArgs,
+    handler: (_a, ctx) => {
+      const win = windowOf(ctx.sender);
+      const id = engine.tabs.activeOf(win.id);
+      const page = id ? engine.tabs.webContentsOf(id) : undefined;
+      if (page && !page.isDestroyed()) page.focus();
+    },
+  });
 
   engine.commands.register("emit_event", {
     allow: everywhere,
@@ -81,14 +104,24 @@ export function registerWindowCommands(engine: BrowserEngine): void {
     },
   });
 
-  let launchUrl: string | null = launchUrlFrom(process.argv);
+  const first = launchUrlFrom(process.argv);
+  const waiting: string[] = first ? [first] : [];
+  let taken = false;
   engine.commands.register("take_launch_url", {
     allow: chromeOnly,
     validate: noArgs,
-    handler: () => {
-      const url = launchUrl;
-      launchUrl = null;
-      return url;
+    handler: (_a, ctx) => {
+      taken = true;
+      const [url, ...rest] = waiting.splice(0);
+      if (rest.length > 0) {
+        const win = windowOf(ctx.sender);
+        setImmediate(() => rest.forEach((u) => win.send("open-new-tab", { url: u })));
+      }
+      return url ?? null;
     },
   });
+  return {
+    ready: () => taken,
+    wait: (url: string) => void waiting.push(url),
+  };
 }

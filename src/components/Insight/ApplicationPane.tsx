@@ -40,7 +40,6 @@ function viewKey(v: View): string {
   }
 }
 
-/** The page's origins, one per frame that has a real one. */
 async function loadOrigins(session: DevtoolsSession): Promise<Origin[]> {
   const { frameTree } = await session.cdp.send("Page.getFrameTree");
   const found = new Map<string, Origin>();
@@ -59,7 +58,7 @@ async function loadOrigins(session: DevtoolsSession): Promise<Origin[]> {
         const { storageKey } = await session.cdp.send("Storage.getStorageKeyForFrame", { frameId: o.frameId });
         o.storageKey = storageKey;
       } catch {
-        /* an older engine: the origin is the key */
+        void 0;
       }
     }),
   );
@@ -102,7 +101,7 @@ export function ApplicationPane({ session, active }: { session: DevtoolsSession;
       setDatabases(dbs);
       setCaches(cs);
     } catch {
-      /* the page went away */
+      void 0;
     }
   }, [session]);
 
@@ -183,8 +182,6 @@ export function ApplicationPane({ session, active }: { session: DevtoolsSession;
     </div>
   );
 }
-
-// ---- storage overview -----------------------------------------------------------------
 
 const CLEARABLE = [
   { id: "cookies", label: N_("Cookies") },
@@ -391,8 +388,6 @@ function Workers({ session }: { session: DevtoolsSession }) {
     </div>
   );
 }
-
-// ---- key/value storage -------------------------------------------------------------------
 
 function ValuePreview({ value }: { value: string | undefined }) {
   if (value === undefined) return <Empty>{t("Select a value to preview")}</Empty>;
@@ -666,8 +661,6 @@ function decodeURIComponentSafe(value: string): string {
   }
 }
 
-// ---- IndexedDB ---------------------------------------------------------------------------
-
 interface IdbEntry {
   key: RemoteObject;
   primaryKey: RemoteObject;
@@ -780,8 +773,6 @@ function IndexedDbView({ session, origin, database, onDeleted }: { session: Devt
     </div>
   );
 }
-
-// ---- Cache storage --------------------------------------------------------------------------
 
 interface CacheEntry {
   requestURL: string;

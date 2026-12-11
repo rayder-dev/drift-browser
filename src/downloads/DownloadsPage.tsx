@@ -1,17 +1,41 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "../lib/events";
-import { Download, FolderOpen, Loader2, Pause, Play, Search, ShieldAlert, Trash2, X } from "lucide-react";
+import { markDownloadsSeen } from "../lib/downloadActivity";
+import {
+  AppWindow,
+  Archive,
+  Code2,
+  Disc3,
+  Download,
+  File,
+  FileText,
+  Film,
+  FolderOpen,
+  Image as ImageIcon,
+  Loader2,
+  Music,
+  Pause,
+  Play,
+  Search,
+  ShieldAlert,
+  Table2,
+  Trash2,
+  Type,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { useTheme } from "../hooks/useTheme";
 import {
   cancelDownload,
   clearDownloads,
   DownloadEntry,
   getDownloads,
+  openDownload,
   pauseDownload,
   removeDownload,
   resumeDownload,
   showDownloadInFolder,
-} from "../lib/tauriApi";
+} from "../lib/ipcApi";
 import styles from "./DownloadsPage.module.css";
 import { getUiLanguage, t, fixed1 } from "../i18n";
 
@@ -33,6 +57,25 @@ function timeLabel(timestamp: number): string {
     date.getDate() === today.getDate();
   const time = date.toLocaleTimeString(getUiLanguage(), { hour: "numeric", minute: "2-digit" });
   return sameDay ? time : `${date.toLocaleDateString(getUiLanguage(), { month: "short", day: "numeric" })}, ${time}`;
+}
+
+const FILE_KINDS: [LucideIcon, string][] = [
+  [Music, "mp3 m4a aac wav flac ogg oga opus wma aiff mid midi"],
+  [Film, "mp4 m4v mkv webm avi mov wmv flv mpg mpeg 3gp ts"],
+  [ImageIcon, "jpg jpeg png gif webp bmp svg ico tif tiff heic avif raw psd"],
+  [FileText, "pdf doc docx odt rtf txt md epub fb2 mobi djvu ppt pptx odp"],
+  [Table2, "xls xlsx ods csv tsv"],
+  [Archive, "zip rar 7z tar gz tgz bz2 xz zst cab"],
+  [Disc3, "iso img dmg vhd vhdx"],
+  [AppWindow, "exe msi msix appx bat cmd com scr apk jar"],
+  [Code2, "js ts jsx tsx json html htm css xml py java c cpp cs go rs php sh ps1 sql yml yaml"],
+  [Type, "ttf otf woff woff2"],
+];
+const KIND_BY_EXT = new Map<string, LucideIcon>(FILE_KINDS.flatMap(([icon, exts]) => exts.split(" ").map((e) => [e, icon] as const)));
+
+function iconFor(filename: string): LucideIcon {
+  const dot = filename.lastIndexOf(".");
+  return (dot > 0 && KIND_BY_EXT.get(filename.slice(dot + 1).toLowerCase())) || File;
 }
 
 function hostOf(url: string): string {
@@ -59,8 +102,6 @@ function formatSpeed(bytesPerSec: number): string {
   return t("{0}/s", { 0: formatBytes(bytesPerSec) });
 }
 
-/** What the backend's failure code (src-tauri/src/downloads/failure.rs) means,
- * in words. `null` when the download has not recorded a reason. */
 function reasonText(entry: DownloadEntry): string | null {
   const code = entry.error;
   if (!code) return null;
@@ -111,7 +152,6 @@ function reasonText(entry: DownloadEntry): string | null {
   }
 }
 
-/** What a media job is busy with besides moving bytes. */
 function noteText(note: string): string | null {
   if (note === "fetching-ffmpeg") return t("Fetching ffmpeg, needed to join the stream…");
   if (note === "fetching-ytdlp") return t("Fetching yt-dlp, needed to read the page…");
@@ -127,12 +167,16 @@ export function DownloadsPage() {
   const [speeds, setSpeeds] = useState<Record<string, number>>({});
   const lastSampleRef = useRef<Map<string, { bytes: number; time: number }>>(new Map());
 
+  const requestRef = useRef(0);
+
   function refresh() {
+    const request = ++requestRef.current;
     void getDownloads().then((result) => {
+      if (request !== requestRef.current) return;
       setEntries(result);
       setLoaded(true);
-      // Drop stale speed readings for anything that isn't downloading
-      // anymore, so a finished/removed entry never keeps a leftover number.
+      const underWay = new Set(result.filter((e) => e.state === "inProgress").map((e) => e.id));
+      for (const id of [...lastSampleRef.current.keys()]) if (!underWay.has(id)) lastSampleRef.current.delete(id);
       setSpeeds((prev) => {
         const active = new Set(result.filter((e) => e.state === "inProgress").map((e) => e.id));
         const next: Record<string, number> = {};
@@ -141,12 +185,16 @@ export function DownloadsPage() {
         }
         return next;
       });
-    });
+    }).catch(() => undefined);
   }
 
   useEffect(() => {
     refresh();
-    const unlistenChanged = listen("downloads-changed", refresh);
+    markDownloadsSeen();
+    const unlistenChanged = listen("downloads-changed", () => {
+      refresh();
+      markDownloadsSeen();
+    });
     const unlistenProgress = listen<DownloadProgressPayload>("download-progress", (event) => {
       const { id, receivedBytes, totalBytes } = event.payload;
       const now = Date.now();
@@ -171,13 +219,13 @@ export function DownloadsPage() {
 
   async function handleClear() {
     await clearDownloads();
-    setEntries([]);
+    setEntries((prev) => prev.filter((e) => ACTIVE_STATES.has(e.state)));
   }
 
   async function handleRemove(entry: DownloadEntry) {
     if (ACTIVE_STATES.has(entry.state)) {
       await cancelDownload(entry.id);
-      return; // stays in the list as "Cancelled" — see DownloadState::Cancelled
+      return;
     }
     await removeDownload(entry.id);
     setEntries((prev) => prev.filter((e) => e.id !== entry.id));
@@ -191,8 +239,6 @@ export function DownloadsPage() {
     await resumeDownload(entry.id);
   }
 
-  // Every word here in the interface language: these were the one part of
-  // the page left in English.
   function metaLabel(entry: DownloadEntry): string {
     const note = entry.state === "inProgress" && entry.note ? noteText(entry.note) : null;
     if (note) return note;
@@ -227,6 +273,7 @@ export function DownloadsPage() {
   function riskLabel(risk: NonNullable<DownloadEntry["risk"]>): string {
     if (risk === "disguised") return t("Looks like a document");
     if (risk === "program") return t("Program");
+    if (risk === "image") return t("Disk image");
     return t("Not secure");
   }
 
@@ -234,22 +281,51 @@ export function DownloadsPage() {
     if (risk === "disguised") {
       return t("The name ends in a document's extension, but the file is a program. Do not run it.");
     }
+    if (risk === "image") {
+      return t("Windows opens a disk image as a drive. Open it only if you trust where it came from; an operating system's installer from its own site is fine.");
+    }
     if (risk === "program") {
       return t("Windows would run this file. Open it only if you trust where it came from.");
     }
     return t("Fetched over plain http: anything on the way could have swapped the file.");
   }
 
+  function openEntry(entry: DownloadEntry) {
+    if (entry.state === "completed") void openDownload(entry.path).catch(() => undefined);
+  }
+
   function renderRow(entry: DownloadEntry) {
+    const FileIcon = iconFor(entry.filename);
+    const openable = entry.state === "completed";
     const percent =
       entry.totalBytes && entry.totalBytes > 0
         ? Math.min(100, (entry.receivedBytes / entry.totalBytes) * 100)
         : null;
     const showProgress = entry.state === "inProgress" || entry.state === "paused" || entry.state === "interrupted";
     return (
-      <div key={entry.id} className={styles.row}>
+      <div
+        key={entry.id}
+        className={styles.row}
+        data-openable={openable || undefined}
+        role={openable ? "button" : undefined}
+        tabIndex={openable ? 0 : undefined}
+        title={openable ? t("Open") : undefined}
+        onClick={openable ? (e) => { if (!(e.target as HTMLElement).closest("button")) openEntry(entry); } : undefined}
+        onKeyDown={
+          openable
+            ? (e) => {
+                if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  openEntry(entry);
+                }
+              }
+            : undefined
+        }
+      >
         {entry.state === "inProgress" ? (
           <Loader2 size={16} className={styles.rowIcon} data-spinning="true" />
+        ) : entry.state === "completed" ? (
+          <FileIcon size={18} strokeWidth={1.75} className={styles.rowIcon} />
         ) : (
           <Download size={16} className={styles.rowIcon} />
         )}
@@ -262,7 +338,7 @@ export function DownloadsPage() {
               {metaLabel(entry)}
             </span>
             {entry.risk && (
-              <span className={styles.risk} title={riskTitle(entry.risk)}>
+              <span className={styles.risk} data-risk={entry.risk} title={riskTitle(entry.risk)}>
                 <ShieldAlert size={12} strokeWidth={2.25} />
                 {riskLabel(entry.risk)}
               </span>
@@ -275,9 +351,6 @@ export function DownloadsPage() {
           </div>
           {showProgress && (
             <div className={styles.progressTrack}>
-              {/* The sweeping bar says "working on it", so it only runs while
-                  the download is: a paused or interrupted one of unknown
-                  size used to sweep on as if it were still coming in. */}
               {percent === null ? (
                 entry.state === "inProgress" && <div className={styles.progressFill} />
               ) : (
@@ -297,8 +370,6 @@ export function DownloadsPage() {
               <Play size={14} strokeWidth={2.25} />
             </button>
           )}
-          {/* Only a finished download has a file to show: a failed or
-              cancelled one never got one. */}
           {entry.state === "completed" && (
             <button
               className={styles.actionButton}

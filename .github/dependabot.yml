@@ -1,0 +1,20 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: daily
+    groups:
+      engine:
+        patterns: ["electron"]
+      packaging:
+        patterns: ["electron-builder", "electron-updater"]
+      other:
+        patterns: ["*"]
+        exclude-patterns: ["electron", "electron-builder", "electron-updater"]
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

@@ -1,9 +1,5 @@
 import ru from "./ru.json";
 
-// Port of src-tauri/src/ui_text.rs: the browser's own strings (context menu, error pages, warnings),
-// written in English and translated by looking the English up. A string with no entry stays English.
-// ru.json comes from the Rust table (scripts/extract-ui-text.mjs); EXTRA holds strings added since.
-
 const EXTRA: Record<string, string> = {
   Back: "Назад",
   Forward: "Вперёд",
@@ -22,12 +18,25 @@ const EXTRA: Record<string, string> = {
   "Save image as…": "Сохранить изображение как…",
   "Print…": "Печать…",
   "Save as…": "Сохранить как…",
+  "Save as PDF…": "Сохранить как PDF…",
+  "Reading mode": "Режим чтения",
+  "Take screenshot": "Сделать скриншот",
   "No suggestions": "Нет вариантов",
+  OK: "ОК",
+  "The shortcut was not made": "Ярлык не создан",
+  "Drift could not be made the main browser": "Не удалось сделать Drift основным браузером",
+  "Drift is running from a temporary folder, so a shortcut would stop working. Install Drift or move its folder first.": "Drift запущен из временной папки, поэтому ярлык перестал бы работать. Установите Drift или перенесите его папку в постоянное место.",
+  "Drift is running from a temporary folder, so the system could not find it later. Install Drift or move its folder first.": "Drift запущен из временной папки, и система не нашла бы его позже. Установите Drift или перенесите его папку в постоянное место.",
+  Cancel: "Отмена",
+  Open: "Открыть",
+  "Open this link in another program?": "Открыть ссылку в другой программе?",
+  Leave: "Уйти",
+  Stay: "Остаться",
+  "Leave this page? Changes you made may not be saved.": "Покинуть страницу? Внесённые изменения могут не сохраниться.",
 };
 
 const TABLE: Record<string, string> = { ...(ru as Record<string, string>), ...EXTRA };
 
-/** `en` in the interface language: Russian when `russian` is true and the string has a translation. */
 export function tr(russian: boolean, en: string): string {
   return russian ? (TABLE[en] ?? en) : en;
 }

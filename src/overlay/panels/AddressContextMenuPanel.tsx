@@ -1,33 +1,20 @@
 import { ArrowRight, ClipboardPaste, Copy, Scissors, TextSelect } from "lucide-react";
 import type { ReactNode } from "react";
-import { emitTo } from "@tauri-apps/api/event";
-import { hideOverlay } from "../../lib/tauriApi";
+import { emitTo } from "@ipc/event";
+import { hideOverlay } from "../../lib/ipcApi";
 import styles from "../../components/Toolbar/OverflowMenu.module.css";
 
 import { t } from "../../i18n";
 import { windowLabel } from "../../lib/windowLabel";
 
-/** What the address bar knew when it was right-clicked. */
 export interface AddressContextPayload {
-  /** The selected part of the box, empty when nothing is selected. */
   selection: string;
-  /** What is on the clipboard, null when it holds no text. */
   clipboard: string | null;
-  /** Whether the clipboard text reads as an address rather than a search. */
   clipboardIsUrl: boolean;
 }
 
 export type AddressContextAction = "cut" | "copy" | "paste" | "paste-and-go" | "select-all";
 
-/**
- * The address bar's right-click menu: the usual editing items plus "Paste
- * and go". The engine's own menu for a text field cannot be given that
- * item, and is drawn in another browser's style besides.
- *
- * Items act on mouse down, as the suggestions do: the box loses focus the
- * moment the press lands here. Copying happens in this panel because a
- * clipboard write needs the press that asked for it.
- */
 export function AddressContextMenuPanel({ payload }: { payload: AddressContextPayload }) {
   function act(action: AddressContextAction) {
     if ((action === "cut" || action === "copy") && payload.selection) {

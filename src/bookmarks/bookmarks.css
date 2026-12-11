@@ -25,7 +25,6 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
-/* See `pageIn` in theme.css. */
 #root {
   animation: pageIn var(--duration-slow) var(--ease-out) backwards;
 }

@@ -20,8 +20,6 @@ function Scalar({ value }: { value: unknown }) {
   return <span>{String(value)}</span>;
 }
 
-/** A parsed JSON value as an expandable tree — Network's Preview tab and
- * storage values that hold JSON. */
 export function JsonTree({ value, name, open: initiallyOpen = false }: { value: unknown; name?: string; open?: boolean }) {
   const [open, setOpen] = useState(initiallyOpen);
   const container = value !== null && typeof value === "object";
@@ -55,7 +53,6 @@ export function JsonTree({ value, name, open: initiallyOpen = false }: { value: 
   );
 }
 
-/** `text` as JSON, or undefined when it is not. */
 export function parseJson(text: string): unknown {
   const trimmed = text.trim();
   if (!trimmed || !/^[[{"\d-tfn]/.test(trimmed)) return undefined;

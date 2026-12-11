@@ -1,31 +1,51 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Activity, X } from "lucide-react";
 import { ModalShell } from "../Modal/ModalShell";
 import { MODAL_LAYER } from "../Modal/modalLayers";
 import { Favicon } from "../TabCard/Favicon";
 import { useTabSystem } from "../../state/useTabSystem";
 import { formatBytes, useAllTabMemory } from "../../lib/memoryService";
-import { endTabProcess } from "../../lib/tauriApi";
+import { endTabProcess, getBrowserProcesses, type BrowserProcess } from "../../lib/ipcApi";
 import styles from "./TaskManager.module.css";
 
 import { fixed1, t, tabTitle } from "../../i18n";
 
-/**
- * Shift+Esc: what each tab costs — memory and processor — and a way to end
- * the one that is running away, as in Chrome's task manager. Ending a tab's
- * process leaves the tab in place with the browser's crash page on it,
- * from where it loads again.
- */
 export function TaskManager({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { tabs, activeTabId, tabFavicons, selectTab } = useTabSystem();
   const memory = useAllTabMemory(open);
   const [selected, setSelected] = useState<string | null>(null);
   const [ending, setEnding] = useState(false);
+  const [processes, setProcesses] = useState<BrowserProcess[]>([]);
+
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    const poll = () =>
+      getBrowserProcesses().then(
+        (rows) => alive && setProcesses(rows),
+        () => {},
+      );
+    void poll();
+    const timer = setInterval(poll, 4000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [open]);
+  const processName = (kind: BrowserProcess["kind"]) =>
+    kind === "browser"
+      ? t("Browser process")
+      : kind === "graphics"
+        ? t("Graphics")
+        : kind === "network"
+          ? t("Network service")
+          : kind === "interface"
+            ? t("Interface")
+            : t("Other process");
 
   const rows = tabs
     .map((tab) => ({ tab, sample: memory.get(tab.id) ?? null }))
     .sort((a, b) => (b.sample?.bytes ?? -1) - (a.sample?.bytes ?? -1));
-  // Only a tab that still has a process can be ended.
   const current = selected && rows.some((row) => row.tab.id === selected && row.sample) ? selected : null;
 
   async function end(id: string) {
@@ -33,8 +53,7 @@ export function TaskManager({ open, onClose }: { open: boolean; onClose: () => v
     try {
       await endTabProcess(id);
     } catch {
-      // Already gone, or put to sleep between the sample and the click: the
-      // next sample shows which.
+      void 0;
     } finally {
       setEnding(false);
     }
@@ -66,6 +85,29 @@ export function TaskManager({ open, onClose }: { open: boolean; onClose: () => v
           </span>
         </div>
         <div className={styles.body}>
+          {processes.length > 0 && (
+            <div className={`${styles.row} ${styles.group}`} role="row">
+              <span role="gridcell">{t("Drift")}</span>
+            </div>
+          )}
+          {processes.map((p) => (
+            <div key={p.pid} role="row" className={styles.row}>
+              <span className={styles.name} role="gridcell">
+                <span className={styles.label}>{processName(p.kind)}</span>
+              </span>
+              <span className={styles.num} role="gridcell">
+                {formatBytes(p.bytes)}
+              </span>
+              <span className={styles.num} role="gridcell">
+                {p.cpuPercent != null ? `${fixed1(p.cpuPercent)}%` : "–"}
+              </span>
+            </div>
+          ))}
+          {processes.length > 0 && (
+            <div className={`${styles.row} ${styles.group}`} role="row">
+              <span role="gridcell">{t("Tabs")}</span>
+            </div>
+          )}
           {rows.map(({ tab, sample }) => (
             <div
               key={tab.id}
@@ -94,7 +136,6 @@ export function TaskManager({ open, onClose }: { open: boolean; onClose: () => v
                     {formatBytes(sample.bytes)}
                     {sample.shared && (
                       <span className={styles.shared} title={t("Shared with other tabs from the same site")}>
-                        *
                       </span>
                     )}
                   </>

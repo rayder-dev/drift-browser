@@ -2,19 +2,40 @@ import { app } from "electron";
 import type { BrowserEngine } from "../engine/BrowserEngine";
 import { noArgs, record, str } from "../ipc/validate";
 import type { ProfilesStore } from "../profiles/profiles";
+import { logLine } from "../diagnostics/crashLog";
+import { relaunchBrowser } from "../lib/stableExe";
 import { flushAll } from "../storage/atomicFile";
 
-let sessionFlushed: (() => void) | null = null;
+let waiting: { left: number; done: () => void; promise: Promise<void> } | null = null;
 
-/** Restarts the browser so the newly chosen profile's data folder is the one in use. */
+function flushSessions(engine: BrowserEngine): Promise<void> {
+  if (waiting) return waiting.promise;
+  const windows = engine.windows.all();
+  if (windows.length === 0) return Promise.resolve();
+  let done = () => {};
+  const promise = new Promise<void>((resolve) => {
+    const timer = setTimeout(() => done(), 3000);
+    done = () => {
+      clearTimeout(timer);
+      waiting = null;
+      resolve();
+    };
+  });
+  waiting = { left: windows.length, done, promise };
+  for (const win of windows) win.send("flush-session", null);
+  return promise;
+}
+
 function restart(): void {
+  logLine("restarting to switch or remove a profile");
   flushAll();
-  app.relaunch();
+  relaunchBrowser((options) => app.relaunch(options));
   app.exit(0);
 }
 
-export function registerProfileCommands(engine: BrowserEngine, profiles: ProfilesStore): void {
+export function registerProfileCommands(engine: BrowserEngine, profiles: ProfilesStore): { setBeforeRestart(fn: () => Promise<void>): void } {
   const everywhere = ["chrome", "overlay", "internal"] as const;
+  let beforeRestart: () => Promise<void> = async () => {};
   const id64 = (raw: unknown) => str(record(raw).id, 64);
 
   engine.commands.register("list_profiles", { allow: everywhere, validate: noArgs, handler: () => profiles.list() });
@@ -35,21 +56,22 @@ export function registerProfileCommands(engine: BrowserEngine, profiles: Profile
   engine.commands.register("remove_profile", {
     allow: everywhere,
     validate: (raw) => ({ id: id64(raw) }),
-    handler: (a) => {
+    handler: async (a) => {
       const wasActive = profiles.activeId() === a.id;
       const removed = profiles.remove(a.id);
-      // The profile in use is gone: restart onto the one that took its place.
-      if (removed && wasActive) restart();
+      if (removed && wasActive) {
+        await flushSessions(engine);
+        await beforeRestart().catch(() => undefined);
+        restart();
+      }
     },
   });
 
-  // The page confirms it has saved its open tabs before the restart.
   engine.commands.register("session_flushed", {
     allow: everywhere,
     validate: noArgs,
     handler: () => {
-      sessionFlushed?.();
-      sessionFlushed = null;
+      if (waiting && --waiting.left <= 0) waiting.done();
     },
   });
 
@@ -58,16 +80,15 @@ export function registerProfileCommands(engine: BrowserEngine, profiles: Profile
     validate: (raw) => ({ id: id64(raw) }),
     handler: async (a) => {
       if (!profiles.has(a.id)) throw new Error(`no profile with id "${a.id}"`);
-      // Ask the windows to save their tabs, wait for the answer for at most three seconds.
-      const flushed = new Promise<void>((resolve) => {
-        sessionFlushed = resolve;
-        setTimeout(resolve, 3000);
-      });
-      for (const win of engine.windows.all()) win.send("flush-session", null);
-      await flushed;
-      sessionFlushed = null;
+      await flushSessions(engine);
+      await beforeRestart().catch(() => undefined);
       profiles.setActive(a.id);
       restart();
     },
   });
+  return {
+    setBeforeRestart: (fn) => {
+      beforeRestart = fn;
+    },
+  };
 }

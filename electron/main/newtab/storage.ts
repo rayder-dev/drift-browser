@@ -1,9 +1,6 @@
 import path from "node:path";
 import { readJson, writeAtomic } from "../storage/atomicFile";
 
-// Port of src-tauri/src/newtab/storage.rs: the shortcut grid on the New Tab page. Same file
-// (newtab_shortcuts.json) and shape.
-
 export interface PinnedShortcut {
   url: string;
   label: string;
@@ -29,7 +26,6 @@ export class NewTabShortcutsStore {
     };
   }
 
-  /** Adds a shortcut, or relabels it if it is already there. Pinning something undoes its removal. */
   pin(url: string, label: string): void {
     this.data.hidden = this.data.hidden.filter((u) => u !== url);
     const existing = this.data.pinned.find((p) => p.url === url);
@@ -38,7 +34,6 @@ export class NewTabShortcutsStore {
     this.save();
   }
 
-  /** Takes a shortcut off the grid, pinned or not: the address is remembered so history does not bring it back. */
   remove(url: string): void {
     this.data.pinned = this.data.pinned.filter((p) => p.url !== url);
     if (!this.data.hidden.includes(url)) this.data.hidden.push(url);

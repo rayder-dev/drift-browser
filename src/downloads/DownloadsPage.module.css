@@ -9,8 +9,6 @@
 .header {
   width: min(720px, 100%);
   display: flex;
-  /* Same as the History header: buttons drop to a second line in a narrow
-     window rather than running off the edge. */
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
@@ -100,10 +98,6 @@
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   transition: background var(--duration-fast) var(--ease-out);
-  /* Plays when a row is actually new — React keys these by download id, so
-     an existing row updating its progress (which happens several times a
-     second) reuses its element and does not re-run this. A download
-     starting while the page is open is the one moment worth marking. */
   animation: rowIn var(--duration-base) var(--ease-out) backwards;
 }
 
@@ -112,6 +106,19 @@
     opacity: 0;
     transform: translateY(-4px);
   }
+}
+
+.row[data-openable] {
+  cursor: pointer;
+}
+
+.row[data-openable]:active {
+  scale: none;
+}
+
+.row[data-openable]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .row:hover {
@@ -163,9 +170,6 @@
   will-change: transform;
 }
 
-/* `transform`, not `left` — a composited translate instead of a layout and
-   paint on every frame, for a loop that runs the whole length of a
-   download. Matches TabPreview.module.css's copy of this bar. */
 @keyframes indeterminate {
   from {
     transform: translateX(-100%);
@@ -202,8 +206,6 @@
   color: var(--text-tertiary);
 }
 
-/* A download worth a second look: a program, one dressed as a document, or one
-   fetched over plain http. */
 .risk {
   display: inline-flex;
   align-items: center;
@@ -214,6 +216,12 @@
   color: var(--status-red);
   font-size: 11px;
   white-space: nowrap;
+}
+
+.risk[data-risk="image"] {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text-tertiary);
 }
 
 .rowUrl {

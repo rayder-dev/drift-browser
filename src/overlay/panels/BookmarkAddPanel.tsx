@@ -6,28 +6,19 @@ import {
   getBookmarkFolders,
   hideOverlay,
   setBookmarkFolder,
-} from "../../lib/tauriApi";
+} from "../../lib/ipcApi";
 import { t } from "../../i18n";
 
 export interface BookmarkAddPayload {
   url: string;
-  /** What the bookmark would be called if nobody typed anything. */
   title: string;
 }
 
-// The name is asked for before anything is saved, so a bookmark never has to
-// be made, found in the manager and renamed just to read the way it should.
-// Lives in the overlay webview for the same reason the other dropdowns do: a
-// popup drawn in the chrome document is painted over by the page below it.
-// The choice that means "make a folder with the name typed below".
 const NEW_FOLDER = "__new__";
 
 export function BookmarkAddPanel({ payload }: { payload: BookmarkAddPayload }) {
   const [name, setName] = useState(payload.title);
   const inputRef = useRef<HTMLInputElement>(null);
-  // Where it is filed: nowhere (it then groups under its site, as before), in
-  // one of the folders, or in a new one. Filing it here is what keeps ten clips
-  // and ten let's-plays of one site from landing in the same chip.
   const [folders, setFolders] = useState<BookmarkFolder[]>([]);
   const [folderId, setFolderId] = useState("");
   const [newFolderName, setNewFolderName] = useState("");
@@ -38,17 +29,22 @@ export function BookmarkAddPanel({ payload }: { payload: BookmarkAddPayload }) {
   }, []);
 
   useEffect(() => {
-    // Ordinary folders only: a private one is not offered from a panel that
-    // opens over every page.
     void getBookmarkFolders()
       .then((list) => setFolders(list.filter((folder) => !folder.hidden)))
       .catch(() => {});
   }, []);
 
+  const savingRef = useRef(false);
+
   async function save() {
-    // Left empty, the address stands in: a bookmark with no label at all is
-    // a blank chip on the bar.
-    await addBookmark(payload.url, name.trim() || payload.title || payload.url);
+    if (savingRef.current) return;
+    savingRef.current = true;
+    try {
+      await addBookmark(payload.url, name.trim() || payload.title || payload.url);
+    } catch {
+      savingRef.current = false;
+      return;
+    }
     try {
       let target: string | null = folderId || null;
       if (folderId === NEW_FOLDER) {
@@ -57,7 +53,7 @@ export function BookmarkAddPanel({ payload }: { payload: BookmarkAddPayload }) {
       }
       if (target) await setBookmarkFolder([payload.url], target);
     } catch {
-      // The bookmark is saved either way; only the filing did not happen.
+      void 0;
     }
     void hideOverlay();
   }
@@ -65,6 +61,7 @@ export function BookmarkAddPanel({ payload }: { payload: BookmarkAddPayload }) {
   function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key === "Enter") {
       e.preventDefault();
+      if (e.nativeEvent.isComposing || e.repeat) return;
       void save();
     } else if (e.key === "Escape") {
       e.preventDefault();

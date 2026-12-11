@@ -1,9 +1,3 @@
-/**
- * The rules of the "no connection" game (src-tauri/src/offline_game.js): what
- * the plane does, what ends a flight, when a point is given. The script is read
- * out of the Rust source tree, so what is tested is what ships. It only defines
- * its logic here – the drawing starts only where the page has a `game` canvas.
- */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -51,7 +45,7 @@ interface Logic {
 }
 
 function load(): Logic {
-  const source = readFileSync(resolve("src-tauri/src/offline_game.js"), "utf8");
+  const source = readFileSync(resolve("electron/main/injected/offlineGame.inject.js"), "utf8");
   const host = window as unknown as { DriftGameLogic?: Logic };
   delete host.DriftGameLogic;
   new Function(source).call(window);
@@ -61,14 +55,8 @@ function load(): Logic {
 
 const FRAME = 1 / 60;
 
-/**
- * Runs the game's picture-and-controls half against a stand-in canvas, as the
- * "no connection" page does, and reports whether it is on screen (`shown`). The
- * keys it takes are the only thing under test here, so the context is a stub
- * that accepts any drawing call.
- */
 function mount(shown: boolean) {
-  const source = readFileSync(resolve("src-tauri/src/offline_game.js"), "utf8");
+  const source = readFileSync(resolve("electron/main/injected/offlineGame.inject.js"), "utf8");
   const canvas = document.createElement("canvas");
   canvas.id = "game";
   canvas.setAttribute("data-hint", "hint");
@@ -81,7 +69,7 @@ function mount(shown: boolean) {
 
   const host = window as unknown as { __driftGamePlaying?: boolean; requestAnimationFrame: (f: unknown) => number };
   const originalFrame = host.requestAnimationFrame;
-  host.requestAnimationFrame = () => 1; // a frame is never run: nothing here moves
+  host.requestAnimationFrame = () => 1;
   delete host.__driftGamePlaying;
 
   const added: [string, EventListenerOrEventListenerObject, unknown][] = [];
@@ -142,8 +130,6 @@ describe("the offline game", () => {
     const game = load();
     const world = game.createWorld(3);
     for (let i = 0; i < 90; i++) game.step(world, FRAME, i % 8 === 0);
-    // Tapping on and on climbs to the top and stays there, alive: nothing
-    // ahead has come close yet.
     expect(world.y).toBeGreaterThanOrEqual(game.RADIUS);
   });
 
@@ -167,7 +153,7 @@ describe("the offline game", () => {
     const game = load();
     const world = game.createWorld(5);
     world.pipes = [{ id: 1, x: game.PLANE_X - 4, gapY: 40, gap: 60, passed: false }];
-    world.y = 150; // far below the gap, level with the lower cloud
+    world.y = 150;
     world.vy = 0;
     game.step(world, FRAME, false);
     expect(world.alive).toBe(false);
@@ -185,9 +171,6 @@ describe("the offline game", () => {
 
   it("can be played: a steady hand gets through the first twenty clouds", () => {
     const game = load();
-    // The player here only swings around the next gap. It is not meant to last
-    // for ever – the gaps narrow and the wind rises, and a game nobody can lose
-    // is no game – but twenty clouds is what anyone paying attention manages.
     for (const seed of [11, 22, 33, 44, 55, 66, 77, 88]) {
       const world = game.createWorld(seed);
       let seconds = 0;
@@ -258,9 +241,6 @@ describe("the offline game", () => {
   });
 
   it("leaves every key to the page when the field is not on screen", () => {
-    // A page that shows the game only while offline, or a window too low for
-    // it: Space must still press the focused button, not start a game nobody
-    // can see.
     const page = mount(false);
     try {
       for (const code of ["Space", "ArrowUp", "KeyW"]) {
@@ -310,7 +290,6 @@ describe("the offline game", () => {
           expect(bump.r).toBeLessThan(game.PIPE_WIDTH / 2);
           expect(bump.d).toBeLessThan(length + 12 + 5);
         }
-        // Bumps come in pairs, one for each side, down the whole length.
         expect(bumps.filter((b) => b.side < 0).length).toBe(bumps.filter((b) => b.side > 0).length);
       }
     }
@@ -351,7 +330,6 @@ describe("the offline game", () => {
       expect(b.y).toBeGreaterThan(game.STAR_RADIUS);
       expect(b.y).toBeLessThan(game.HEIGHT - game.STAR_RADIUS);
     }
-    // a star right on the plane is taken once, and is worth points
     const fresh = game.createWorld(22);
     fresh.bonuses.push({ x: game.PLANE_X, y: fresh.y, taken: false });
     game.step(fresh, FRAME, false);

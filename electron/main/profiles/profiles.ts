@@ -2,9 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { readJson, writeAtomic } from "../storage/atomicFile";
 
-// Port of src-tauri/src/profiles/storage.rs. profiles.json sits in the root data folder;
-// each profile's own data (settings, bookmarks, the browser's cookies) lives in profiles/<id>/.
-
 export interface Profile {
   id: string;
   name: string;
@@ -19,7 +16,6 @@ interface Stored {
 const DEFAULT_COLORS = ["#5b8cff", "#8b5cf6", "#22c55e", "#f59e0b", "#ef4b4b"];
 const REMOVED_MARKER = ".removed";
 
-/** A profile id is one plain folder name; anything with a separator or `..` touches nothing. */
 export function isPlainProfileId(id: string): boolean {
   return /^[A-Za-z0-9_-]+$/.test(id);
 }
@@ -32,7 +28,8 @@ export class ProfilesStore {
   constructor(private readonly root: string) {
     this.file = path.join(root, "profiles.json");
     const stored = readJson<Partial<Stored>>(this.file);
-    const list = Array.isArray(stored?.profiles) ? stored.profiles.filter(isProfile) : [];
+    let list = Array.isArray(stored?.profiles) ? stored.profiles.filter(isProfile) : [];
+    if (list.length === 0) list = this.profilesFromFolders();
     if (list.length > 0) {
       this.profiles = list;
       this.active = list.some((p) => p.id === stored?.activeId) ? (stored?.activeId as string) : list[0].id;
@@ -43,7 +40,18 @@ export class ProfilesStore {
     this.save();
   }
 
-  /** Folder holding the data of profile `id`. */
+  private profilesFromFolders(): Profile[] {
+    let names: string[];
+    try {
+      names = fs.readdirSync(path.join(this.root, "profiles"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+    } catch {
+      return [];
+    }
+    const ids = names.filter((id) => isPlainProfileId(id) && !fs.existsSync(path.join(this.root, "profiles", id, REMOVED_MARKER))).sort();
+    ids.sort((a, b) => Number(b === "default") - Number(a === "default"));
+    return ids.map((id, n) => ({ id, name: `Person ${n + 1}`, color: DEFAULT_COLORS[n % DEFAULT_COLORS.length] }));
+  }
+
   dirOf(id: string): string {
     return path.join(this.root, "profiles", id);
   }
@@ -76,14 +84,25 @@ export class ProfilesStore {
     this.save();
   }
 
-  /** Removes a profile and returns true if it was removed. The last profile is never removed. */
   remove(id: string): boolean {
     if (this.profiles.length <= 1 || !this.has(id)) return false;
+    const wasActive = this.active === id;
     this.profiles = this.profiles.filter((p) => p.id !== id);
-    if (this.active === id) this.active = this.profiles[0].id;
+    if (wasActive) this.active = this.profiles[0].id;
     this.save();
-    this.discardDir(id);
+    if (wasActive) this.markRemoved(id);
+    else this.discardDir(id);
     return true;
+  }
+
+  private markRemoved(id: string): void {
+    if (!isPlainProfileId(id)) return;
+    try {
+      fs.mkdirSync(this.dirOf(id), { recursive: true });
+      fs.writeFileSync(path.join(this.dirOf(id), REMOVED_MARKER), "");
+    } catch {
+      void 0;
+    }
   }
 
   setActive(id: string): void {
@@ -92,7 +111,6 @@ export class ProfilesStore {
     this.save();
   }
 
-  /** Deletes a removed profile's folder; if something holds it open, marks it for the next launch. */
   private discardDir(id: string): void {
     if (!isPlainProfileId(id)) return;
     const dir = this.dirOf(id);
@@ -104,12 +122,11 @@ export class ProfilesStore {
       try {
         fs.writeFileSync(path.join(dir, REMOVED_MARKER), "");
       } catch {
-        /* the sweep at next launch tries again */
+        void 0;
       }
     }
   }
 
-  /** Deletes every folder marked as removed, except the active profile's. */
   sweepRemoved(): void {
     const dir = path.join(this.root, "profiles");
     let names: string[];
@@ -125,7 +142,7 @@ export class ProfilesStore {
       try {
         fs.rmSync(folder, { recursive: true, force: true });
       } catch {
-        /* still in use; next launch */
+        void 0;
       }
     }
   }

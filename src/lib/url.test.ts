@@ -39,8 +39,6 @@ describe("splitAddress", () => {
     expect(splitAddress("how to ")).toEqual({ domain: "how to ", path: "" });
   });
 
-  // The port is part of the origin: hiding it made a page on an
-  // attacker-chosen port look identical to the real site on 443.
   it("keeps a non-default port visible", () => {
     expect(splitAddress("https://example.com:8443/login")).toEqual({
       domain: "example.com:8443",
@@ -52,8 +50,6 @@ describe("splitAddress", () => {
     });
   });
 
-  // Internal pages are shown by their `browser://` sentinel; splitting one
-  // on its "host" left the address bar reading a lone "settings".
   it("keeps a non-http(s) address whole", () => {
     expect(splitAddress("browser://settings")).toEqual({
       domain: "browser://settings",

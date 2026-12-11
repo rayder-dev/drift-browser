@@ -5,20 +5,9 @@
   var current = null;
 
   function ensureBubble() {
-    // This script runs at document-create time (before the real page has
-    // necessarily parsed an <html> element) for *every* document WebView2
-    // creates, including the transient about:blank placeholder that
-    // precedes a real navigation – `document.documentElement` can genuinely
-    // be null there. That placeholder is torn down and replaced before a
-    // user could ever hover a link on it, so there's nothing to show;
-    // bailing out here just means the next real mouseover (on the document
-    // that actually replaces it, which gets its own fresh run of this
-    // script) creates the bubble as normal.
     if (!document.documentElement) return null;
     if (bubble && document.documentElement.contains(bubble)) return bubble;
     bubble = document.createElement('div');
-    // `all:initial` first: a page's own rules for `div` (fonts, flex,
-    // margins) otherwise reach this and reshape it.
     bubble.style.cssText =
       'all:initial;position:fixed;left:0;bottom:0;z-index:2147483647;' +
       'max-width:60vw;background:#fff;color:#222;' +
@@ -43,15 +32,16 @@
     if (!a) return null;
     var href = a.getAttribute('href');
     if (!href || href.charAt(0) === '#') return null;
-    var scheme = (a.protocol || '').toLowerCase();
+    var full = a.href;
+    if (full && typeof full === 'object') {
+      try { full = new URL(full.baseVal, location.href).href; } catch (e) { return null; }
+    }
+    if (typeof full !== 'string') return null;
+    var scheme = (a.protocol || full.slice(0, full.indexOf(':') + 1)).toLowerCase();
     if (scheme && scheme !== 'http:' && scheme !== 'https:') return null;
-    return a.href;
+    return full;
   }
 
-  // The address as a person reads it: `/wiki/Москва`, not
-  // `/wiki/%D0%9C%D0%BE%D1%81%D0%BA%D0%B2%D0%B0`. Escapes that would change
-  // what the address means (`%2F`, `%3F`, `%23`...) are left alone by
-  // `decodeURI`, and anything that does not decode is shown as it is.
   function readable(href) {
     try {
       return decodeURI(href);

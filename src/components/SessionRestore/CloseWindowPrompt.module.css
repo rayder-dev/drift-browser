@@ -1,13 +1,3 @@
-/* Sized to its sentence rather than to a grid: this dialog asks one thing
-   and offers two answers.
-
-   The surface is drawn here because `ModalShell`'s own panel is deliberately
-   bare — it owns the focus trap, the backdrop and the stacking, and leaves
-   the look to whatever it is wrapping (see ShortcutsPanel and CommandPalette,
-   which draw the same card for themselves). Without these four lines the
-   dialog had no card at all: the text and buttons floated in the middle of a
-   dimmed screen, which reads as the window having gone fullscreen rather than
-   as something being asked. */
 .card {
   width: min(400px, calc(100vw - 48px));
   padding: 24px;
@@ -16,9 +6,6 @@
   align-items: flex-start;
   border-radius: var(--radius-card);
   background: var(--bg-panel);
-  /* A hairline highlight along the top edge, under the border. Catches the
-     light the way a raised surface does, which is what separates a card
-     sitting *above* a dimmed page from a hole cut into it. */
   border: 1px solid var(--border);
   box-shadow:
     0 1px 0 0 rgb(255 255 255 / 6%) inset,
@@ -26,17 +13,6 @@
     0 4px 12px -4px rgb(0 0 0 / 30%);
 }
 
-/* On the title's own line rather than above it on a badge.
-
-   It was a 38px amber disc with its own row, and at that size and distance it
-   stopped being a mark on the message and became an object next to it —
-   something the eye files as decoration and then has to look past. Set inline
-   at the cap-height of the heading, it does what a warning colour is for:
-   tints the sentence it belongs to.
-
-   No filled plate behind it, for the reason this component's own doc comment
-   gives for leaving the system dialog behind — a loud alert badge is the
-   language of an error, and this is an ordinary "are you sure?". */
 .icon {
   flex: none;
   color: var(--status-amber, #d9822b);
@@ -59,8 +35,6 @@
   font-size: 13px;
   line-height: 1.55;
   color: var(--text-secondary);
-  /* Keeps the sentence from running the full width of the card, which is
-     what made it read as a wall rather than a line. */
   max-width: 44ch;
 }
 
@@ -100,8 +74,6 @@
   outline-offset: 2px;
 }
 
-/* The safe answer is the solid one: closing a window full of tabs should
-   take a deliberate click, not the one the eye lands on first. */
 .keep {
   border: none;
   background: var(--accent);
@@ -116,9 +88,6 @@
   filter: brightness(0.96);
 }
 
-/* Quiet until pointed at, then unmistakably the destructive one. Stating it
-   only on hover keeps the card from having two loud buttons competing for
-   the same glance. */
 .close {
   border: 1px solid var(--border-soft);
   background: transparent;

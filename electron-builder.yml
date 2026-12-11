@@ -1,0 +1,43 @@
+appId: app.drift.browser
+productName: Drift
+copyright: Drift
+directories:
+  output: release
+  buildResources: electron/assets/icons
+files:
+  - dist-electron/**
+  - package.json
+  - "!dist-electron/**/*.map"
+  - "!node_modules/adblock-rs/{target,fuzz,benches,src}/**"
+  - "!node_modules/adblock-rs/js/{src,target}/**"
+asar: true
+npmRebuild: false
+asarUnpack:
+  - "**/*.node"
+afterPack: scripts/flip-fuses.mjs
+
+win:
+  icon: electron/assets/icons/drift.ico
+  target:
+    - target: nsis
+      arch: x64
+nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+
+linux:
+  icon: electron/assets/icons/drift-256.png
+  category: Network;WebBrowser
+  target:
+    - AppImage
+    - deb
+
+mac:
+  category: public.app-category.productivity
+  target:
+    - dmg
+    - zip
+
+publish:
+  provider: github

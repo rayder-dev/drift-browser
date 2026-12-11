@@ -16,34 +16,27 @@ export interface ScriptInfo {
   length?: number;
 }
 
-/** A file as the Sources pane shows it: a network resource, a script with
- * no URL of its own (`eval`, `new Function`), or an original source a
- * source map points at. */
 export interface UISource {
   id: string;
   url: string;
   kind: "document" | "script" | "stylesheet" | "resource" | "eval" | "mapped";
   language: Language;
-  /** Resource type from the page's resource tree (Image, Font…). */
   resourceType?: string;
   mimeType?: string;
   frameId?: string;
   scriptIds: string[];
   styleSheetIds: string[];
-  /** For a mapped source: which map, which of its sources. */
   mapped?: { map: SourceMap; index: number; generatedUrl: string };
 }
 
 export interface Breakpoint {
   key: string;
   sourceId: string;
-  /** Line and column in the source's own text, zero-based. */
   line: number;
   column?: number;
   condition: string;
   logpoint: boolean;
   enabled: boolean;
-  /** What the protocol knows it as, while set. */
   cdpId?: string;
 }
 
@@ -88,8 +81,6 @@ let nextBreakpointKey = 1;
 
 export class DebuggerModel {
   readonly changed = new Signal();
-  /** Changes to `paused` (and the selected frame), separately: the code
-   * view follows these, and they are rare compared to script parsing. */
   readonly pauseChanged = new Signal();
   scripts = new Map<string, ScriptInfo>();
   styleSheets = new Map<string, StyleSheetHeader>();
@@ -137,8 +128,6 @@ export class DebuggerModel {
     });
     cdp.on("CSS.styleSheetRemoved", (p) => this.styleSheets.delete(p.styleSheetId));
     cdp.on("Runtime.executionContextsCleared", () => {
-      // A navigation: the old page's scripts are gone. Breakpoints stay —
-      // they are set by URL and come back with the scripts.
       this.scripts.clear();
       this.styleSheets.clear();
       this.sources.clear();
@@ -153,8 +142,6 @@ export class DebuggerModel {
     cdp.on("Page.loadEventFired", () => this.refreshResourcesSoon());
   }
 
-  /** Applies the settings that live in the page's debugger to a fresh
-   * attach. */
   async start() {
     await this.cdp.send("Debugger.enable", { maxScriptsCacheSize: 100_000_000 }).catch(() => {});
     this.cdp.fire("Debugger.setAsyncCallStackDepth", { maxDepth: 32 });
@@ -162,8 +149,6 @@ export class DebuggerModel {
     this.cdp.fire("Debugger.setBreakpointsActive", { active: this.active });
     this.refreshResourcesSoon(0);
   }
-
-  // ---- sources ------------------------------------------------------------
 
   private ensureSource(url: string, kind: UISource["kind"], frameId?: string, resourceType?: string, mimeType?: string): UISource {
     let source = this.sources.get(url);
@@ -181,8 +166,6 @@ export class DebuggerModel {
       };
       this.sources.set(url, source);
     } else {
-      // A script first seen through the debugger, then found to be the
-      // page's document (inline scripts), is the document.
       if (kind === "document") {
         source.kind = "document";
         source.language = "html";
@@ -217,8 +200,6 @@ export class DebuggerModel {
         });
       }
     } else if (!script.url && p.hasSourceURL === false && p.length > 0 && p.executionContextAuxData?.isDefault !== false) {
-      // Code with no URL: what `eval` and `new Function` run. Chrome lists
-      // these as "VM" scripts.
       const id = `vm:${script.scriptId}`;
       this.sources.set(id, {
         id,
@@ -252,7 +233,7 @@ export class DebuggerModel {
       walk(frameTree);
       this.changed.notifySoon();
     } catch {
-      /* the page went away mid-call */
+      void 0;
     }
   }
 
@@ -289,8 +270,6 @@ export class DebuggerModel {
     return pending;
   }
 
-  /** Loads a URL the way the page would, through the browser's network
-   * stack — the chrome's own `fetch` would run into CORS. */
   async fetchText(url: string): Promise<string> {
     const { resource } = await this.cdp.send("Network.loadNetworkResource", {
       frameId: this.mainFrameId(),
@@ -322,7 +301,6 @@ export class DebuggerModel {
     return text;
   }
 
-  /** The text of a source, fetched once and remembered. */
   content(source: UISource): Promise<string> {
     let pending = this.contentCache.get(source.id);
     if (!pending) {
@@ -348,7 +326,7 @@ export class DebuggerModel {
         const { text } = await this.cdp.send("CSS.getStyleSheetText", { styleSheetId: source.styleSheetIds[0] });
         return text;
       } catch {
-        /* fall through to the resource itself */
+        void 0;
       }
     }
     const { content, base64Encoded } = await this.cdp.send("Page.getResourceContent", {
@@ -358,7 +336,6 @@ export class DebuggerModel {
     return base64Encoded ? (source.resourceType === "Image" ? content : decodeDataUrl(`data:;base64,${content}`)) : content;
   }
 
-  /** Where a position in a running script shows in the Sources pane. */
   uiLocation(scriptId: string | undefined, url: string | undefined, line: number, column = 0): UILocation | null {
     const script = scriptId ? this.scripts.get(scriptId) : undefined;
     if (script) {
@@ -373,8 +350,6 @@ export class DebuggerModel {
     if (url && this.sources.has(url)) return { sourceId: url, line, column };
     return null;
   }
-
-  // ---- breakpoints --------------------------------------------------------
 
   breakpointsOf(sourceId: string): Breakpoint[] {
     return this.breakpoints.filter((b) => b.sourceId === sourceId);
@@ -457,7 +432,7 @@ export class DebuggerModel {
       breakpoint.cdpId = result.breakpointId;
       this.changed.notifySoon();
     } catch {
-      /* a breakpoint at that exact spot already exists, or the page left */
+      void 0;
     }
   }
 
@@ -514,8 +489,6 @@ export class DebuggerModel {
     this.changed.notify();
   }
 
-  // ---- stepping -----------------------------------------------------------
-
   resume() {
     this.cdp.fire("Debugger.resume", { terminateOnResume: false });
   }
@@ -538,8 +511,6 @@ export class DebuggerModel {
     this.changed.notify();
   }
 
-  /** Evaluates in the selected call frame while paused, globally
-   * otherwise. */
   async evaluate(expression: string, silent = false): Promise<{ result: RemoteObject; exceptionDetails?: Payload }> {
     const frame = this.paused?.callFrames[this.selectedFrame];
     if (frame) {
@@ -568,8 +539,6 @@ export class DebuggerModel {
     this.changed.notify();
   }
 
-  // ---- search -------------------------------------------------------------
-
   async search(query: string, caseSensitive: boolean, isRegex: boolean): Promise<SearchMatch[]> {
     if (!query) return [];
     const results: SearchMatch[] = [];
@@ -591,7 +560,7 @@ export class DebuggerModel {
             if (pattern.test(lines[i])) results.push({ sourceId: source.id, line: i, text: lines[i].slice(0, 300) });
           }
         } catch {
-          /* not readable */
+          void 0;
         }
       }),
     );

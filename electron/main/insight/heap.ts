@@ -1,9 +1,3 @@
-// Port of src-tauri/src/insight/mod.rs: heap snapshot analysis for the developer tools' Memory pane.
-// A V8 heap snapshot of an ordinary site is tens or hundreds of megabytes of JSON; shipping it to the
-// interface would freeze it, so it is digested here and only the summary goes to the panel: objects
-// grouped by constructor, with count, shallow size and retained size. Retained sizes come from the
-// dominator tree (Cooper, Harvey and Kennedy's iterative algorithm) over the graph without weak edges.
-
 export interface HeapObject {
   id: number;
   name: string;
@@ -15,14 +9,12 @@ export interface HeapClass {
   count: number;
   selfSize: number;
   retainedSize: number;
-  /** The largest instances by retained size. */
   objects: HeapObject[];
 }
 export interface HeapSummary {
   totalSize: number;
   nodeCount: number;
   classes: HeapClass[];
-  /** What the heap is made of: code, strings, JS arrays, typed arrays, system objects, the rest. */
   statistics: Record<string, number>;
 }
 
@@ -30,12 +22,10 @@ const MAX_CLASSES = 400;
 const MAX_OBJECTS = 50;
 const NONE = 0xffffffff;
 
-/** The group a node is counted under, as Chrome names them; null for synthetic nodes. */
 function className(kind: string, name: string): string | null {
   switch (kind) {
     case "object":
     case "native":
-      // `Window / https://example.com`: the part after the slash is the instance, not the class.
       return name === "" ? "(anonymous)" : name.split(" / ")[0];
     case "closure": return "(closure)";
     case "string": case "concatenated string": case "sliced string": return "(string)";
@@ -71,7 +61,6 @@ interface RawSnapshot {
 
 const typeNames = (types: unknown[]): string[] => (Array.isArray(types[0]) ? (types[0] as unknown[]).map((s) => (typeof s === "string" ? s : "")) : []);
 
-/** Reads a whole `.heapsnapshot` document and summarises it. */
 export function summarize(json: string): HeapSummary {
   const snap = JSON.parse(json) as RawSnapshot;
   const meta = snap.snapshot.meta;
@@ -97,7 +86,6 @@ export function summarize(json: string): HeapSummary {
   if (count === 0) throw new Error("heap snapshot is empty");
   const node = (i: number, f: number) => snap.nodes[i * nfc + f];
 
-  // Successor lists in CSR form, weak edges left out.
   const firstEdge = new Uint32Array(count + 1);
   const succ: number[] = [];
   let cursor = 0;
@@ -114,7 +102,6 @@ export function summarize(json: string): HeapSummary {
   }
   firstEdge[count] = succ.length;
 
-  // Depth-first postorder from the root (node 0), iteratively.
   const postIndex = new Uint32Array(count).fill(NONE);
   const order: number[] = [];
   const visited = new Uint8Array(count);
@@ -138,7 +125,6 @@ export function summarize(json: string): HeapSummary {
   }
   const reachable = order.length;
 
-  // Predecessors among reachable nodes, by postorder number, in CSR form.
   const predStart = new Uint32Array(reachable + 1);
   for (const n of order) {
     for (let e = firstEdge[n]; e < firstEdge[n + 1]; e++) {
@@ -156,7 +142,6 @@ export function summarize(json: string): HeapSummary {
     }
   });
 
-  // Cooper-Harvey-Kennedy on postorder numbers: the root is the highest.
   const root = reachable - 1;
   const idom = new Uint32Array(reachable).fill(NONE);
   idom[root] = root;
@@ -185,7 +170,6 @@ export function summarize(json: string): HeapSummary {
     }
   }
 
-  // Retained sizes: a dominator always comes later in postorder.
   const retained = order.map((n) => node(n, nSelf));
   for (let p = 0; p < root; p++) {
     const d = idom[p];
@@ -211,7 +195,6 @@ export function summarize(json: string): HeapSummary {
     if (!acc) classes.set(cls, (acc = { count: 0, selfSize: 0, retained: 0, objects: [] }));
     acc.count++;
     acc.selfSize += selfSize;
-    // An instance held only through another instance of the same class is already inside that one's retained size.
     const d = idom[p];
     const nested = d !== NONE && d !== p && classOf[d] === cls;
     if (!nested) acc.retained += retained[p];

@@ -1,8 +1,6 @@
 .wrapper {
   position: relative;
   flex: 1;
-  /* Enough to read a domain. Without a floor the address bar was the item
-     that shrank when the toolbar ran out of room — down to its icon. */
   min-width: 160px;
   display: flex;
   align-items: center;
@@ -21,14 +19,26 @@
 
 .wrapperFocused {
   background: var(--bg-panel);
+  border-color: var(--accent);
 }
 
 .wrapperFocused:hover {
   background: var(--bg-panel);
 }
 
-/* Sidebar version: the address wraps over two lines on top, the lock and the
-   bar's buttons sit in a third row underneath. */
+:global([data-seamless]) .wrapper {
+  background: var(--bg-panel);
+}
+
+:global([data-seamless]) .wrapper:hover {
+  background: var(--bg-tabbar-hover);
+}
+
+:global([data-seamless]) .wrapperFocused,
+:global([data-seamless]) .wrapperFocused:hover {
+  background: var(--bg-panel);
+}
+
 .wrapperTall {
   flex: none;
   min-width: 0;
@@ -86,11 +96,6 @@
   color: var(--status-red, #e5484d);
 }
 
-/* The text part of the bar, between the lock and the buttons at the end. The
-   address display and the placeholder are laid over the input inside it, so
-   they end where the buttons begin however many of them there are — they used
-   to be placed from the wrapper's edge with a fixed 34px kept free, and a
-   long address ran under the dark-mode, star and QR buttons. */
 .field {
   position: relative;
   flex: 1;
@@ -145,28 +150,23 @@
   font-family: var(--font-ui);
 }
 
-/* The global `input:focus-visible` rule in styles/globals.css has higher
-   specificity than the unconditional `.input { outline: none }` above (an
-   element+pseudo-class selector beats a lone class selector), so it was
-   winning back the rectangular outline this is meant to suppress. */
 .input:focus-visible {
   outline: none;
 }
 
-/* Kept mounted (not unmounted) so focus/blur/typing behave like a normal
-   input at all times — only its own text is hidden behind the styled
-   domain/path overlay while unfocused. */
 .inputHidden {
   color: transparent;
   caret-color: transparent;
+}
+
+.inputHidden::selection {
+  background: transparent;
 }
 
 .input::placeholder {
   color: transparent;
 }
 
-/* Compact interface: a shorter field, smaller type and smaller icon buttons,
-   to match the 32px toolbar row (theme.css). */
 :global([data-compact]) .wrapper {
   height: 24px;
 }

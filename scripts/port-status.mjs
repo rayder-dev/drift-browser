@@ -1,7 +1,3 @@
-// Prints which of the commands the UI calls the Electron backend handles, which only answer
-// "nothing" (commands/notPorted.ts), and which are still missing.
-//   node scripts/port-status.mjs            print the report
-//   node scripts/port-status.mjs --write    also save it as docs/ELECTRON-PORT-STATUS.md
 import fs from "node:fs";
 import path from "node:path";
 
@@ -14,14 +10,12 @@ const walk = (dir, out = []) => {
   return out;
 };
 
-// Every command name the UI passes to invoke(...).
 const invoked = new Set();
 for (const f of walk("src").filter((p) => /\.(ts|tsx)$/.test(p) && !/\.test\./.test(p))) {
   const text = fs.readFileSync(f, "utf8");
   for (const m of text.matchAll(/invoke(?:<[^>(]*(?:\([^)]*\)[^>(]*)*>)?\(\s*["']([a-z_0-9]+)["']/g)) invoked.add(m[1]);
 }
 
-// Names the main process registers, and the ones that are placeholders.
 const handled = new Set();
 for (const f of walk("electron/main").filter((p) => p.endsWith(".ts") && !p.endsWith(".test.ts"))) {
   const text = fs.readFileSync(f, "utf8");
@@ -32,7 +26,8 @@ for (const f of walk("electron/main").filter((p) => p.endsWith(".ts") && !p.ends
 }
 const placeholders = new Set();
 const np = fs.readFileSync("electron/main/commands/notPorted.ts", "utf8");
-for (const m of np.matchAll(/\["([a-z_0-9]+)",/g)) placeholders.add(m[1]);
+const list = /NOT_PORTED[^=]*=\s*\[([\s\S]*?)\];/.exec(np)?.[1] ?? "";
+for (const m of list.matchAll(/\["([a-z_0-9]+)",/g)) placeholders.add(m[1]);
 
 const real = [...handled].filter((c) => !placeholders.has(c)).sort();
 const stubbed = [...placeholders].sort();

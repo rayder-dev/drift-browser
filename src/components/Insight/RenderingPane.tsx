@@ -18,7 +18,6 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   );
 }
 
-/** Chrome's Rendering and Sensors drawers, together. */
 export function RenderingPane({ session }: { session: DevtoolsSession }) {
   const emulation = session.emulation;
   useSignal(emulation.changed);
@@ -96,7 +95,6 @@ export function RenderingPane({ session }: { session: DevtoolsSession }) {
   );
 }
 
-/** The device-mode bar shown while a device is emulated. */
 export function DeviceToolbar({ session }: { session: DevtoolsSession }) {
   const emulation = session.emulation;
   useSignal(emulation.changed);

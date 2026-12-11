@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { browserRegistration } from "../commands/system";
 import { attribute, declaredIcons, icoBytes, iconSize, safeFileName, sameSite, titleFor } from "../siteApp/icon";
-import { labelFor, websiteUrl } from "../siteApp";
+import { appWindowKey, desktopExec, labelFor, websiteUrl } from "../siteApp";
 import { parseLaunch } from "./launch";
 
 const argv = (...rest: string[]) => ["C:\\Program Files\\Drift\\Drift.exe", ...rest];
@@ -78,5 +78,34 @@ describe("default browser registration", () => {
     expect(rows.some(([k, n, d]) => k.endsWith("URLAssociations") && n === "https" && d === "DriftHTML")).toBe(true);
     expect(rows.some(([k, , d]) => k.endsWith("DriftHTML\\shell\\open\\command") && d === '"C:\\Apps\\Drift.exe" "%1"')).toBe(true);
     expect(rows.every(([k]) => !k.startsWith("HKEY") && !k.startsWith("HKLM"))).toBe(true);
+  });
+
+  it("doubles % in a Linux shortcut's Exec line, so an encoded address is not read as field codes", () => {
+    expect(desktopExec(["/opt/drift/drift", "--app=https://ru.wikipedia.org/wiki/%D0%9F"])).toBe('"/opt/drift/drift" "--app=https://ru.wikipedia.org/wiki/%%D0%%9F"');
+    expect(desktopExec(['a"b$c'])).toBe('"a\\"b\\$c"');
+  });
+
+  it("does not offer itself for .html files, which a tab cannot open", () => {
+    const rows = browserRegistration("C:\\Apps\\Drift.exe");
+    expect(rows.some(([k]) => k.endsWith("FileAssociations"))).toBe(false);
+  });
+
+  it("an app window answers reload, back, forward and close keys itself", () => {
+    const k = (key: string, mods: Partial<{ control: boolean; alt: boolean; shift: boolean }> = {}) =>
+      appWindowKey({ type: "keyDown", key, control: false, meta: false, alt: false, shift: false, ...mods });
+    expect(k("F5")).toBe("reload");
+    expect(k("R", { control: true })).toBe("reload");
+    expect(k("r", { control: true, shift: true })).toBe("hard-reload");
+    expect(k("F5", { control: true })).toBe("hard-reload");
+    expect(k("ArrowLeft", { alt: true })).toBe("back");
+    expect(k("ArrowRight", { alt: true })).toBe("forward");
+    expect(k("w", { control: true })).toBe("close");
+    expect(k("r")).toBeNull();
+    expect(k("r", { control: true, alt: true })).toBeNull();
+    expect(appWindowKey({ type: "keyUp", key: "F5", control: false, meta: false, alt: false, shift: false })).toBeNull();
+  });
+  it("tells an unpackaged engine which app to start", () => {
+    const rows = browserRegistration("C:\\e\\Drift.exe", '"C:\\src\\app"');
+    expect(rows.some(([k, , d]) => k.endsWith("DriftHTML\\shell\\open\\command") && d === '"C:\\e\\Drift.exe" "C:\\src\\app" "%1"')).toBe(true);
   });
 });

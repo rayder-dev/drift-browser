@@ -1,34 +1,14 @@
-/**
- * The WebRTC leak filter, exercised against a stand-in `RTCPeerConnection`.
- *
- * The script (`src-tauri/src/webrtc.rs`) patches the prototype of whatever
- * `RTCPeerConnection` the engine provides, so a fake one with the same shape
- * — the same accessors, the same promise-returning methods — is enough to
- * drive every path. The script is read out of the Rust source rather than
- * copied here, so what is tested is what actually ships.
- *
- * The cases that matter are the ones where a filter can look like it works
- * while the address still escapes: the SDP route when a page never uses
- * trickle ICE, `getStats()`, and the `c=` line that re-states the address
- * after the candidate lines have been cleaned. And the ones where the filter
- * itself breaks the page: swallowing the end-of-gathering sentinel, or
- * blocking the local connections Picture-in-Picture mirrors video over.
- */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
-const SOURCE = resolve("src-tauri/src/webrtc.rs");
+const SOURCE = resolve("electron/main/injected/webrtc.inject.js");
 
-/** The script as `webrtc::script(true)` would produce it. */
 function leakFilterScript(enabled = true): string {
-  const rust = readFileSync(SOURCE, "utf8");
-  const start = rust.indexOf('const TEMPLATE: &str = r##"');
-  const end = rust.indexOf('"##;', start);
-  if (start === -1 || end === -1) throw new Error("the WebRTC script is not where this expects");
-  const template = rust.slice(rust.indexOf('r##"', start) + 4, end);
-  return template.replace("__INITIAL_ENABLED__", String(enabled));
+  return readFileSync(SOURCE, "utf8").replace("__INITIAL_ENABLED__", String(enabled)).replace("__CONTROL_TOKEN__", JSON.stringify(TOKEN));
 }
+
+const TOKEN = "test-token";
 
 const HOST = "candidate:1 1 udp 2122260223 192.168.1.24 51234 typ host generation 0";
 const MDNS = "candidate:2 1 udp 2122260223 f4a1e0c2-9d3b.local 51235 typ host generation 0";
@@ -60,20 +40,9 @@ interface FakePeerConnection extends EventTarget {
   createOffer(): Promise<{ type: string; sdp: string }>;
   createAnswer(): Promise<{ type: string; sdp: string }>;
   getStats(): Promise<Map<string, Record<string, unknown>>>;
-  /** Fires what the engine would fire, down both delivery routes. */
   emitCandidate(candidate: string | null): void;
 }
 
-/**
- * A fresh minimal `RTCPeerConnection` class with the shape the script
- * patches: promise methods, `localDescription` and `onicecandidate`
- * accessors, `getStats`, and real EventTarget plumbing.
- *
- * Built per install rather than subclassed from one shared base, because the
- * script reads its accessors with `getOwnPropertyDescriptor` on exactly the
- * prototype it was handed — on a subclass they live one level up and would
- * be invisible, which is not how a real `RTCPeerConnection` is shaped.
- */
 function makeFakeClass() {
   const handlers = new WeakMap<object, ((event: FakeEvent) => void) | null>();
 
@@ -103,8 +72,6 @@ function makeFakeClass() {
     emitCandidate(candidate: string | null) {
       const payload = candidate === null ? null : { candidate };
       handlers.get(this)?.({ candidate: payload });
-      // The addEventListener path wraps with the connection as `this`,
-      // which only a real dispatch reproduces.
       const dispatched = new Event("icecandidate") as Event & FakeEvent;
       dispatched.candidate = payload;
       this.dispatchEvent(dispatched);
@@ -113,17 +80,9 @@ function makeFakeClass() {
   return PC as unknown as new () => FakePeerConnection;
 }
 
-/**
- * Installs the script over a fresh fake class and a fresh `window`. A new
- * window each time because `__driftWebrtc` is deliberately non-configurable
- * — the page must not be able to delete or replace it — so it cannot be
- * cleaned off a shared global between tests.
- */
 interface LeakFilterApi {
-  setEnabled(value: boolean): void;
+  setEnabled(value: boolean, token?: string): void;
   isEnabled(): boolean;
-  /** Returns the exemption function the first time only; null after. */
-  claimExempt(): ((connection: object) => void) | null;
 }
 
 function install(enabled = true) {
@@ -136,7 +95,6 @@ function install(enabled = true) {
   return { PC, api: win.__driftWebrtc as LeakFilterApi };
 }
 
-/** Every candidate the page was allowed to see, by both routes. */
 function observedCandidates(pc: FakePeerConnection) {
   const viaProperty: Array<string | null> = [];
   const viaListener: Array<string | null> = [];
@@ -165,8 +123,6 @@ describe("WebRTC local-address leak filter", () => {
     });
 
     it("still delivers the end-of-gathering sentinel", () => {
-      // A page that waits for this before sending its offer never sends one
-      // at all if the filter swallows it along with the host candidates.
       const pc = new PC();
       const seen = observedCandidates(pc);
       pc.emitCandidate(HOST);
@@ -207,8 +163,6 @@ describe("WebRTC local-address leak filter", () => {
     });
 
     it("rewrites a connection line that re-states the private address", async () => {
-      // The candidate lines are only half the leak: `c=` carries the
-      // selected address once gathering settles.
       const { sdp } = await new PC().createOffer();
 
       expect(sdp).toContain("c=IN IP4 0.0.0.0");
@@ -250,33 +204,9 @@ describe("WebRTC local-address leak filter", () => {
     });
   });
 
-  describe("the exemption Picture-in-Picture depends on", () => {
-    it("is handed out exactly once, so a page script cannot claim it", () => {
-      expect(typeof api.claimExempt()).toBe("function");
-      expect(api.claimExempt()).toBeNull();
-    });
-
-    it("lets an exempted connection keep its host candidates", async () => {
-      // PiP mirrors between two local documents with no ICE servers, so
-      // `typ host` is every candidate it can ever gather.
-      const exempt = api.claimExempt()!;
-      const pc = new PC();
-      exempt(pc);
-      const seen = observedCandidates(pc);
-      pc.emitCandidate(HOST);
-
-      expect(seen.viaProperty).toEqual([HOST]);
-      expect((await pc.createOffer()).sdp).toContain("typ host");
-    });
-
-    it("does not exempt any other connection", () => {
-      const exempt = api.claimExempt()!;
-      exempt(new PC());
-      const other = new PC();
-      const seen = observedCandidates(other);
-      other.emitCandidate(HOST);
-
-      expect(seen.viaProperty).toEqual([]);
+  describe("what a page can reach", () => {
+    it("has no way to exempt its own connections from the filter", () => {
+      expect("claimExempt" in api).toBe(false);
     });
   });
 
@@ -293,7 +223,7 @@ describe("WebRTC local-address leak filter", () => {
 
     it("starts filtering as soon as Rust flips the flag on an open tab", async () => {
       ({ PC, api } = install(false));
-      api.setEnabled(true);
+      api.setEnabled(true, TOKEN);
       const pc = new PC();
       const seen = observedCandidates(pc);
       pc.emitCandidate(HOST);

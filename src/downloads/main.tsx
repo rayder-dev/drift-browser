@@ -1,4 +1,3 @@
-import "../lib/tauriEventFix";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { DownloadsPage } from "./DownloadsPage";

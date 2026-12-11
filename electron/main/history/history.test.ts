@@ -31,7 +31,6 @@ describe("HistoryStore", () => {
     const s = new HistoryStore(dir);
     s.record("browser://settings", "Settings");
     s.record("drift-app://app/settings.html", "Settings");
-    s.record("https://tauri.localhost/history.html", "old internal");
     s.record("https://real.example/", "Real");
     expect(s.recent(undefined, 10).map((e) => e.url)).toEqual(["https://real.example/"]);
   });
@@ -50,10 +49,10 @@ describe("HistoryStore", () => {
 
   it("removing history is on disk at once and a queued older write cannot bring it back", async () => {
     const s = new HistoryStore(dir);
-    s.record("https://a.example/", "a"); // queues a delayed write of one row
-    s.clear(); // written at once
+    s.record("https://a.example/", "a");
+    s.clear();
     expect(rows()).toHaveLength(0);
-    await new Promise((r) => setTimeout(r, 1800)); // let the delay pass
+    await new Promise((r) => setTimeout(r, 1800));
     expect(rows()).toHaveLength(0);
   });
 
@@ -97,9 +96,15 @@ describe("HistoryStore", () => {
 
   it("import skips a visit it already has", () => {
     const s = new HistoryStore(dir);
-    const e = { url: "https://a.example/", title: "a", visitedAt: 5 };
-    expect(s.import([e, e, { ...e, visitedAt: 6 }])).toBe(2);
+    const e = { url: "https://a.example/", title: "a", visitedAt: 5000 };
+    expect(s.import([e, e, { ...e, visitedAt: 6000 }])).toBe(2);
     expect(s.import([e])).toBe(0);
+  });
+
+  it("import of an exported file adds nothing: the export keeps seconds, so a visit comes back a few hundred ms off", () => {
+    const s = new HistoryStore(dir);
+    s.replaceAll([{ url: "https://a.example/", title: "a", visitedAt: 5678 }]);
+    expect(s.import([{ url: "https://a.example/", title: "a", visitedAt: 5000 }])).toBe(0);
   });
 
   it("top sites rank by visits, then recency", () => {
@@ -136,7 +141,6 @@ describe("HistoryStore", () => {
 describe("urlPolicy", () => {
   it("web content is http(s) and not the browser's own page", () => {
     expect(isWebContent("https://example.com/")).toBe(true);
-    expect(isWebContent("http://tauri.localhost./a")).toBe(false);
     expect(isWebContent("browser://history")).toBe(false);
     expect(isWebContent("javascript:alert(1)")).toBe(false);
     expect(isWebContent("not a url")).toBe(false);

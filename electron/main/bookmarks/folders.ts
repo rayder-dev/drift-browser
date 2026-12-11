@@ -1,7 +1,6 @@
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { readJson, writeAtomic } from "../storage/atomicFile";
-
-// Port of src-tauri/src/bookmarks/folders.rs. Same file (bookmark_folders.json) and same shape.
 
 export interface Folder {
   id: string;
@@ -12,7 +11,7 @@ export interface Folder {
 }
 
 let nextSuffix = 0;
-const nextId = () => `f${Date.now()}-${nextSuffix++}`;
+const nextId = () => `f${Date.now()}-${nextSuffix++}-${randomBytes(3).toString("hex")}`;
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -23,7 +22,7 @@ export class FoldersStore {
   constructor(dataDir: string) {
     this.file = path.join(dataDir, "bookmark_folders.json");
     const raw = readJson<unknown>(this.file);
-    this.items = Array.isArray(raw) ? raw.filter(isFolder).map((f) => ({ ...f, hidden: f.hidden === true })) : [];
+    this.items = Array.isArray(raw) ? raw.filter(isFolder).map((f) => ({ ...f, name: typeof f.name === "string" ? f.name : "Folder", createdAt: typeof f.createdAt === "number" ? f.createdAt : 0, hidden: f.hidden === true })) : [];
   }
 
   list(): Folder[] {
@@ -35,7 +34,6 @@ export class FoldersStore {
     this.save();
   }
 
-  /** Creates a folder; one of the same name (ignoring case) in the same kind (private or not) is reused. */
   create(name: string, hidden: boolean): Folder {
     const n = name.trim();
     if (n === "") throw new Error("A folder needs a name.");
@@ -93,5 +91,5 @@ export class FoldersStore {
 
 function isFolder(v: unknown): v is Folder {
   const f = v as Folder;
-  return typeof f === "object" && f !== null && typeof f.id === "string" && typeof f.name === "string" && typeof f.createdAt === "number";
+  return typeof f === "object" && f !== null && typeof f.id === "string";
 }

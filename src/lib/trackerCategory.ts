@@ -1,6 +1,5 @@
 import { N_ } from "../i18n";
 
-/** What a blocked host is for, in words a person would use. */
 export type TrackerCategory = "advertising" | "analytics" | "social" | "other";
 
 export const CATEGORY_LABELS: Record<TrackerCategory, string> = {
@@ -10,12 +9,8 @@ export const CATEGORY_LABELS: Record<TrackerCategory, string> = {
   other: N_("Other trackers"),
 };
 
-/** The order categories are listed in. */
 export const CATEGORY_ORDER: TrackerCategory[] = ["advertising", "analytics", "social", "other"];
 
-// Registrable domains of the trackers that turn up on most pages. Anything
-// not listed is "other" – a guess from the name would be wrong as often as
-// right, and "other trackers" is an honest answer.
 const KNOWN: Record<string, TrackerCategory> = {
   "doubleclick.net": "advertising",
   "googlesyndication.com": "advertising",
@@ -61,7 +56,6 @@ const KNOWN: Record<string, TrackerCategory> = {
   "vk.com": "social",
 };
 
-/** `host` itself or the closest parent domain that is in the table. */
 export function trackerCategory(host: string): TrackerCategory {
   let name = host.toLowerCase();
   while (name) {
@@ -74,8 +68,6 @@ export function trackerCategory(host: string): TrackerCategory {
   return "other";
 }
 
-/** `items` split by category, in `CATEGORY_ORDER`, empty categories left out.
- * Order inside a category is the order the items came in. */
 export function groupByCategory<T extends { host: string }>(
   items: T[],
 ): { category: TrackerCategory; items: T[] }[] {

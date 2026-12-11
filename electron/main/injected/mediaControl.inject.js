@@ -1,12 +1,9 @@
 (function () {
   if (window.__driftMedia) return;
 
-  // null means "whatever the page wants"; a number means the person chose.
   var rate = null;
   var volume = null;
   var observing = false;
-  // Set while this script is the one writing, so the `volumechange` handler
-  // can tell the person's own change from its own correction.
   var applying = false;
 
   function media() {
@@ -17,15 +14,21 @@
     }
   }
 
+  function collectDeep(root, out) {
+    try {
+      var found = root.querySelectorAll('video, audio');
+      for (var i = 0; i < found.length; i++) out.push(found[i]);
+      var all = root.querySelectorAll('*');
+      for (var j = 0; j < all.length; j++) {
+        if (all[j].shadowRoot) collectDeep(all[j].shadowRoot, out);
+      }
+    } catch (e) { }
+    return out;
+  }
+
   function applyTo(element) {
     if (!element) return;
     try {
-      // `adblock::video_ads` marks an element while it is winding an advert
-      // forward at 16x. Re-asserting the chosen speed here would cancel that
-      // on the spot – the `ratechange` its own write fires arrives straight
-      // back in this function – so pre-rolls would stop being skipped for
-      // anybody who had picked a speed. It restores the chosen rate itself
-      // once the advert is over, through `rateForRestore` below.
       if (rate !== null && !element.__driftAdSpedUp && element.playbackRate !== rate) {
         element.playbackRate = rate;
       }
@@ -34,25 +37,14 @@
         element.volume = volume;
         applying = false;
       }
-    } catch (e) { /* an element mid-teardown throws; the next one still gets it */ }
+    } catch (e) { }
   }
 
-  function applyAll() {
-    var elements = media();
+  function applyAll(deep) {
+    var elements = deep === true ? collectDeep(document, []) : media();
     for (var i = 0; i < elements.length; i++) applyTo(elements[i]);
   }
 
-  // One pass per frame, however many mutations arrive.
-  //
-  // The observer below watches the whole document subtree, so its callback
-  // runs for *every* DOM change the page makes – and `applyAll` walks the
-  // document for media elements each time. On a feed-style page that mutates
-  // continuously that was a full querySelectorAll per mutation, all of it to
-  // re-assert a value that had not changed. Batching to one pass per frame
-  // is indistinguishable to the viewer (a player cannot be built and start
-  // playing inside a single frame without also firing one of the events
-  // below) and collapses a mutation storm into a single walk. Same fix, and
-  // the same reasoning, as the audio check in `suspension::SUSPENSION_SCRIPT`.
   var applyQueued = false;
   function queueApplyAll() {
     if (applyQueued) return;
@@ -68,59 +60,36 @@
     }
   }
 
-  // Clearing a choice has to actively put the element back to normal, not
-  // merely stop enforcing the old value.
-  //
-  // This is what made "set 0.75x, then press 1x" appear to do nothing: 1x is
-  // stored as "no choice" (see commands::media::set_tab_playback_rate), so
-  // the clear arrived here as `setRate(null)`, which set `rate = null` and
-  // called `applyAll` – and `applyTo` writes nothing while `rate` is null.
-  // The stored preference was gone and the UI showed 1x, but the video was
-  // still playing at 0.75 because nobody had ever written that back. Volume
-  // had exactly the same hole.
-  //
-  // One write, not an enforced value: after this the page is free to set its
-  // own rate/volume again, which is precisely what "no choice" should mean.
   function resetAll(property, neutral) {
-    var elements = media();
+    var elements = collectDeep(document, []);
     for (var i = 0; i < elements.length; i++) {
       var element = elements[i];
       try {
-        // Never while the ad-skipper is winding a pre-roll forward – that is
-        // its 16x, not a stale choice of ours, and it restores the element
-        // itself through `rateForRestore`.
         if (property === 'playbackRate' && element.__driftAdSpedUp) continue;
         if (Math.abs(element[property] - neutral) < 0.001) continue;
         applying = true;
         element[property] = neutral;
         applying = false;
-      } catch (e) { /* an element mid-teardown throws; the next one still gets it */ }
+      } catch (e) { }
     }
   }
 
   function startObserving() {
     if (observing || !document.documentElement) return;
     observing = true;
+    setInterval(function () { if (rate !== null || volume !== null) applyAll(true); }, 3000);
 
-    // Players are built by the site's script, long after load, and replaced
-    // between videos – so this watches rather than sweeping once.
     try {
       new MutationObserver(queueApplyAll).observe(document.documentElement, {
         childList: true,
         subtree: true
       });
-    } catch (e) { /* without the observer the listeners below still fire */ }
+    } catch (e) { }
 
-    // Capturing, because these events do not bubble: an element that
-    // existed before the observer, or that only became playable now, is
-    // caught here.
     ['play', 'loadedmetadata', 'ratechange'].forEach(function (type) {
       document.addEventListener(type, function (event) { applyTo(event.target); }, true);
     });
 
-    // Players write `volume = 1` on every new source, which would silently
-    // undo the chosen level. Guarded against our own write, or this would
-    // loop.
     document.addEventListener('volumechange', function (event) {
       if (applying || volume === null) return;
       applyTo(event.target);
@@ -135,7 +104,7 @@
         rate = next;
         startObserving();
         if (cleared) resetAll('playbackRate', 1);
-        applyAll();
+        applyAll(true);
       },
       setVolume: function (value) {
         var next =
@@ -144,10 +113,8 @@
         volume = next;
         startObserving();
         if (cleared) resetAll('volume', 1);
-        applyAll();
+        applyAll(true);
       },
-      /// What `adblock::video_ads` restores an element to once its advert is
-      /// over – the chosen speed if there is one, otherwise ordinary speed.
       rateForRestore: function () {
         return rate === null ? 1 : rate;
       }

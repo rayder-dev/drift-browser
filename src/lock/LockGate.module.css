@@ -4,87 +4,180 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg-app);
-  color: var(--text-primary);
+  background: var(--bg-app, #111214);
+  color: var(--text-primary, #f2f3f5);
 }
 
 .card {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   gap: 10px;
-  width: 300px;
-  padding: 28px 24px 24px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  width: 340px;
+  padding: 32px 28px 28px;
+  background: var(--bg-panel, #1a1b1e);
+  border: 1px solid var(--border-soft, rgba(255, 255, 255, 0.08));
+  border-radius: 16px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35);
 }
 
 .mark {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  align-self: center;
+  width: 52px;
+  height: 52px;
   border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--accent-soft, rgba(110, 130, 255, 0.16));
+  color: var(--accent, #6e82ff);
 }
 
 .title {
-  margin: 4px 0 0;
-  font-size: 16px;
+  margin: 6px 0 0;
+  font-size: 17px;
   font-weight: 600;
+  text-align: center;
 }
 
 .hint {
-  margin: 0 0 4px;
+  margin: 0 0 8px;
   font-size: 12.5px;
-  color: var(--text-secondary);
+  color: var(--text-secondary, #a9acb3);
   text-align: center;
 }
 
 .input {
   width: 100%;
-  height: 34px;
-  padding: 0 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-soft);
-  background: var(--bg-app);
-  color: var(--text-primary);
+  box-sizing: border-box;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft, rgba(255, 255, 255, 0.12));
+  background: var(--bg-app, #111214);
+  color: var(--text-primary, #f2f3f5);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.input::placeholder {
+  color: var(--text-tertiary, #70747c);
 }
 
 .input:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  border-color: var(--accent, #6e82ff);
+  box-shadow: 0 0 0 3px var(--accent-soft, rgba(110, 130, 255, 0.2));
 }
 
 .input[aria-invalid] {
-  border-color: var(--status-red);
+  border-color: var(--status-red, #e5484d);
 }
 
 .error {
   min-height: 16px;
   font-size: 12px;
-  color: var(--status-red);
+  text-align: center;
+  color: var(--status-red, #e5484d);
 }
 
 .button {
   width: 100%;
-  height: 34px;
+  height: 42px;
   border: none;
-  border-radius: var(--radius-sm);
-  background: var(--accent);
-  color: var(--on-accent);
+  border-radius: 10px;
+  background: var(--accent, #6e82ff);
+  color: var(--on-accent, #fff);
   font: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
+  cursor: pointer;
+  transition: filter 0.12s ease, transform 0.06s ease;
+}
+
+.button:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--accent, #6e82ff);
+  outline-offset: 2px;
 }
 
 .button:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
+}
+
+.link {
+  align-self: center;
+  margin-top: 2px;
+  padding: 4px 8px;
+  border: none;
+  background: none;
+  color: var(--text-secondary, #a9acb3);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.link:hover {
+  color: var(--accent, #6e82ff);
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--accent, #6e82ff);
+  outline-offset: 2px;
+}
+
+.help {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-app, #111214);
+  border: 1px solid var(--border-soft, rgba(255, 255, 255, 0.08));
+}
+
+.helpText {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary, #a9acb3);
+}
+
+.path {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-panel, #1a1b1e);
+  color: var(--text-primary, #f2f3f5);
+  font-size: 11px;
+  word-break: break-all;
+  user-select: all;
+}
+
+.copy {
+  align-self: flex-start;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border-soft, rgba(255, 255, 255, 0.12));
+  background: none;
+  color: var(--text-primary, #f2f3f5);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.copy:hover {
+  border-color: var(--accent, #6e82ff);
 }

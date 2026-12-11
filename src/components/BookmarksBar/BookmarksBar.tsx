@@ -1,7 +1,7 @@
 import { MouseEvent as ReactMouseEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { emitTo } from "@tauri-apps/api/event";
+import { emitTo } from "@ipc/event";
 import { listen } from "../../lib/events";
-import { ChevronDown, ChevronsRight, EyeOff, Folder as FolderIcon, X } from "lucide-react";
+import { Check, ChevronDown, ChevronsRight, EyeOff, Folder as FolderIcon, X } from "lucide-react";
 import { useBookmarks } from "../../lib/bookmarks";
 import { groupBookmarksBySite } from "../../lib/bookmarkGroups";
 import { useOverlayOpen } from "../../lib/overlayState";
@@ -17,103 +17,72 @@ import {
   removeBookmark,
   setBookmarksHidden,
   showOverlay,
-} from "../../lib/tauriApi";
+} from "../../lib/ipcApi";
 import { Favicon } from "../TabCard/Favicon";
 import styles from "./BookmarksBar.module.css";
 
 import { t, tn } from "../../i18n";
 import { windowLabel } from "../../lib/windowLabel";
+import { TAB_BOOKMARKED_EVENT, type TabBookmarkedDetail } from "../../lib/bookmarkDrop";
+
+const SAVED_NOTE_MS = 2600;
 
 interface BookmarksBarProps {
   onNavigate: (url: string) => void;
-  /** Called instead of `onNavigate` for a `javascript:` bookmark, which is
-   * executed in the current page rather than opened. */
   onRunBookmarklet: (bookmarkId: string) => void;
 }
 
-// How long the newly-added chip's highlight animation plays — must match
-// `bookmarkAdded`'s CSS animation-duration below.
 const JUST_ADDED_MS = 600;
 
 const FOLDER_KIND = "bookmark-folder";
 const FOLDER_WIDTH = 280;
 const FOLDER_ROW_PX = 29;
 const FOLDER_CHROME_PX = 46;
-/** Up to this many bookmarks the list's window grows with them; past it the
- * window stops and the list scrolls inside it. */
 const FOLDER_MAX_ROWS = 10;
 const FOLDER_MAX_HEIGHT = FOLDER_CHROME_PX + FOLDER_MAX_ROWS * FOLDER_ROW_PX;
 
-// The right-click menu: make a folder, and on a folder's chip rename or
-// delete it. Opens over the bar, at the pointer.
 const MENU_KIND = "bookmarks-bar-menu";
 const MENU_WIDTH = 250;
 const MENU_HEIGHT = 130;
-/** What the "Hidden bookmarks" row adds to the menu's window. */
 const MENU_ROW_PX = 36;
 
-// A chip behind the "»" button: kept in the layout so the bar can still
-// measure where it would be, but neither seen nor reachable here.
 const HIDDEN_CHIP = { visibility: "hidden", pointerEvents: "none" } as const;
 const OVERFLOW_BUTTON_PX = 32;
 
 export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps) {
-  // Hidden ones are still bookmarks everywhere else — the manager, search
-  // suggestions, the address-bar star, an export. This bar is the one place
-  // that filters them out, which is exactly what hiding means here; the way
-  // back to them is "Hidden bookmarks" in the overflow menu.
   const allBookmarks = useBookmarks();
   const bookmarks = allBookmarks.filter((b) => !b.hidden);
 
-  // Folders the user made (see bookmarks/folders.rs). They come first on the
-  // bar and under their own names — the whole point of filing something is
-  // that it stops being found under the site it happens to live on.
   const [folders, setFolders] = useState<BookmarkFolder[]>([]);
   useEffect(() => {
-    void getBookmarkFolders().then(setFolders);
-    const unlisten = listen<BookmarkFolder[]>("bookmark-folders-changed", (e) =>
-      setFolders(e.payload),
-    );
+    let heardChange = false;
+    void getBookmarkFolders().then((first) => {
+      if (!heardChange) setFolders(first);
+    }).catch(() => undefined);
+    const unlisten = listen<BookmarkFolder[]>("bookmark-folders-changed", (e) => {
+      heardChange = true;
+      setFolders(e.payload);
+    });
     return () => {
       void unlisten.then((fn) => fn());
     };
   }, []);
 
-  // Every ordinary folder gets a chip, empty or not, as in Chrome: a folder
-  // someone has just made has to be somewhere they can see it, and a chip that
-  // opens onto "this folder is empty" is how they learn what to do next.
-  // (Until this bar hid empty folders, so a new one looked as if it had not
-  // been made at all.)
-  //
-  // Private folders never get a chip at all, whatever they hold — this bar is
-  // exactly what they exist to stay off. Their contents are hidden too, so
-  // they would already come out empty; said explicitly because relying on
-  // that would make a chip appear the day the invariant slipped.
   const folderChips = folders
     .filter((folder) => !folder.hidden)
     .map((folder) => ({ folder, bookmarks: bookmarks.filter((b) => b.folderId === folder.id) }));
 
-  // One chip per site rather than one per bookmark: a site with a hundred
-  // saved pages used to push every other bookmark off the bar entirely (it
-  // clips — there's no wrapping or scrolling here). See lib/bookmarkGroups.ts.
-  // Only what nobody filed: anything in a folder is already above.
   const filed = new Set(folders.map((f) => f.id));
   const groups = groupBookmarksBySite(
     bookmarks.filter((b) => !b.folderId || !filed.has(b.folderId)),
   );
 
-  // Whatever the chip stands for: one bookmark, or every bookmark on that
-  // site. Hiding is per chip because that is what the user is pointing at.
   function hide(entries: Bookmark[]) {
     void setBookmarksHidden(
       entries.map((b) => b.url),
       true,
     );
   }
-  // Whether there is anything hidden to go to: a bookmark or private folder
-  // that is hidden, or a password on them. With a password set and not entered
-  // the hidden ones are withheld from this list, so the password itself says
-  // that they are in use.
   const [hiddenLocked, setHiddenLocked] = useState(false);
   useEffect(() => {
     void getHiddenLockStatus()
@@ -126,12 +95,26 @@ export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps
   }, []);
   const hasHidden = hiddenLocked || allBookmarks.some((b) => b.hidden) || folders.some((f) => f.hidden);
 
+  const [saved, setSaved] = useState<TabBookmarkedDetail | null>(null);
+  useEffect(() => {
+    let timer = 0;
+    const onSaved = (e: Event) => {
+      setSaved((e as CustomEvent<TabBookmarkedDetail>).detail);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setSaved(null), SAVED_NOTE_MS);
+    };
+    window.addEventListener(TAB_BOOKMARKED_EVENT, onSaved);
+    return () => {
+      window.removeEventListener(TAB_BOOKMARKED_EVENT, onSaved);
+      window.clearTimeout(timer);
+    };
+  }, []);
+  const savedIn = saved?.folderId ? folders.find((f) => f.id === saved.folderId)?.name : undefined;
+
   const folderOpen = useOverlayOpen(FOLDER_KIND);
   const menuOpen = useOverlayOpen(MENU_KIND);
   const barRef = useRef<HTMLDivElement>(null);
 
-  // Right click on the bar: "New folder…", and on a folder's chip also rename
-  // and delete. The page's own context menu has nothing to offer here.
   function openMenu(e: ReactMouseEvent<HTMLDivElement>) {
     e.preventDefault();
     const chip = (e.target as HTMLElement).closest<HTMLElement>("[data-folder-id]");
@@ -148,7 +131,6 @@ export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps
     );
   }
 
-  // Closed by a press anywhere else in the chrome, as the other menus are.
   useEffect(() => {
     if (!menuOpen) return;
     const close = () => void hideOverlay();
@@ -156,19 +138,12 @@ export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps
     return () => document.removeEventListener("mousedown", close);
   }, [menuOpen]);
 
-  // What each chip stands for, in the order they are drawn — the "»" list is
-  // built from the ones that did not fit.
   const chipBookmarks: Bookmark[][] = [
     ...folderChips.map((chip) => chip.bookmarks),
     ...groups.map((group) => group.bookmarks),
   ];
 
-  // The bar clips rather than wraps, and chips past its right edge used to be
-  // simply cut off — unreachable from here, with nothing to say they were
-  // there. The first chip that does not fit, and everything after it, go
-  // behind a "»" button at the end of the bar instead, as in every browser.
   const [overflowFrom, setOverflowFrom] = useState<number | null>(null);
-  // Changes whenever what the chips say does, so the measurement follows.
   const chipsKey = chipBookmarks.map((list) => list.map((b) => `${b.id}:${b.title}`).join(",")).join("|");
   useLayoutEffect(() => {
     const bar = barRef.current;
@@ -179,7 +154,6 @@ export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps
       const firstPast = (limit: number) =>
         chips.findIndex((chip) => chip.offsetLeft + chip.offsetWidth > limit);
       let from = firstPast(edge);
-      // Once something overflows, the "»" button takes room of its own.
       if (from !== -1) from = firstPast(edge - OVERFLOW_BUTTON_PX);
       setOverflowFrom(from === -1 ? null : from);
     };
@@ -198,19 +172,13 @@ export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps
     };
   };
 
-  // Address-bar star click is one of several ways a bookmark can land here
-  // (Ctrl+D, the tab context menu, the bookmarks manager) — watching the
-  // list itself for a newly-appeared id catches all of them, same reasoning
-  // as AddressBar.tsx's own `justBookmarked` (which only covers the current
-  // tab's URL, not every bookmark this bar renders).
   const knownIdsRef = useRef<Set<string> | null>(null);
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
+  const bookmarkIdsKey = bookmarks.map((b) => b.id).join("\n");
 
   useEffect(() => {
     const ids = new Set(bookmarks.map((b) => b.id));
     const known = knownIdsRef.current;
-    // First run just seeds the baseline — nothing "just appeared" relative
-    // to an empty in-memory set that hasn't seen the initial fetch yet.
     if (known) {
       const added = bookmarks.find((b) => !known.has(b.id));
       if (added) {
@@ -221,14 +189,9 @@ export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps
       }
     }
     knownIdsRef.current = ids;
-  }, [bookmarks]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookmarkIdsKey]);
 
-  // A pick inside the folder dropdown happens in the overlay webview, which
-  // has no idea which tab is active — it relays the URL here instead.
-  //
-  // The id comes along so a bookmarklet filed in a folder runs, as it does
-  // from the bar itself. With only the URL it went to the address bar as
-  // typed text, and `javascript:…` was searched for on the web.
   useEffect(() => {
     const unlisten = listen<{ url: string; id?: string }>("bookmark-folder-picked", (event) => {
       const { url, id } = event.payload;
@@ -243,9 +206,6 @@ export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps
     };
   }, [onNavigate, onRunBookmarklet]);
 
-  // Closes the dropdown on a click anywhere else in the chrome, matching
-  // every other trigger in the toolbar. The chip's own click is exempt so it
-  // toggles rather than closing and reopening.
   useEffect(() => {
     if (!folderOpen) return;
     function handleClick(e: MouseEvent) {
@@ -257,9 +217,6 @@ export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps
     return () => document.removeEventListener("click", handleClick);
   }, [folderOpen]);
 
-  // `folderId` marks a chip that stands for a user-made folder rather than
-  // a site: the panel keeps itself current from the bookmark list, and it
-  // has to filter that list the same way the chip was built.
   function openFolder(
     group: { site: string; bookmarks: Bookmark[]; folderId?: string; ids?: string[] },
     trigger: HTMLElement,
@@ -269,11 +226,7 @@ export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps
       return;
     }
     const rect = trigger.getBoundingClientRect();
-    // Sized to the content up to a cap, past which the list scrolls inside
-    // itself — the overlay is a real native window sized before it renders,
-    // so it can't measure its own content and grow.
     const height = Math.min(
-      // An empty folder still shows one line of text.
       FOLDER_CHROME_PX + Math.max(group.bookmarks.length, 1) * FOLDER_ROW_PX,
       FOLDER_MAX_HEIGHT,
     );
@@ -281,8 +234,6 @@ export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps
       FOLDER_KIND,
       {
         left: Math.max(8, Math.min(rect.left, window.innerWidth - FOLDER_WIDTH - 8)),
-        // A small gap under the bar itself (not just under the chip), the same
-        // eight pixels a tab's preview keeps from its tab.
         top: (barRef.current?.getBoundingClientRect().bottom ?? rect.bottom) + OVERLAY_GAP_PX,
         width: FOLDER_WIDTH,
         height,
@@ -292,7 +243,13 @@ export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps
   }
 
   return (
-    <div className={styles.bar} ref={barRef} onContextMenu={openMenu}>
+    <div className={styles.bar} ref={barRef} onContextMenu={openMenu} data-drop-target="bookmarks">
+      {saved && (
+        <span className={styles.saved} role="status">
+          <Check size={12} strokeWidth={2.5} />
+          <span className={styles.savedText}>{savedIn ? t("Saved to “{0}”: {1}", { 0: savedIn, 1: saved.title }) : t("Saved: {0}", { 0: saved.title })}</span>
+        </span>
+      )}
       {folderChips.map(({ folder, bookmarks: filed }, index) => (
         <span key={folder.id} className={styles.chip} data-folder-id={folder.id} {...chipProps(index)}>
           <button
@@ -309,8 +266,6 @@ export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps
             <span className={styles.chipCount}>{filed.length}</span>
             <ChevronDown size={11} strokeWidth={2.5} className={styles.chipChevron} />
           </button>
-          {/* Hiding is per bookmark, so there is nothing to hide in an empty
-              folder: its chip goes when the folder does. */}
           {filed.length > 0 && (
             <button
               type="button"
@@ -334,13 +289,8 @@ export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps
           const index = folderChips.length + groupIndex;
           const single = group.bookmarks.length === 1 ? group.bookmarks[0] : null;
 
-          // A site with one bookmark stays a plain chip — folding a single
-          // entry behind a dropdown would only add a click.
           if (single) {
             return (
-              // The chip and its remove control are siblings, not nested: a
-              // `<button>` inside a `<button>` is invalid HTML, and the inner
-              // one was a `<span role="button">` that no keyboard could reach.
               <span
                 key={single.id}
                 className={single.id === justAddedId ? `${styles.chip} ${styles.chipAdded}` : styles.chip}
@@ -351,13 +301,10 @@ export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps
                   className={styles.chipOpen}
                   onClick={(e) => {
                     if (isBookmarklet(single.url)) onRunBookmarklet(single.id);
-                    // Ctrl+click opens a new tab, as in every browser; it
-                    // used to replace the page in front instead.
                     else if (e.ctrlKey || e.metaKey) void emitTo(windowLabel(), "open-new-tab", { url: single.url });
                     else onNavigate(single.url);
                   }}
                   onAuxClick={(e) => {
-                    // Middle click, likewise.
                     if (e.button !== 1 || isBookmarklet(single.url)) return;
                     e.preventDefault();
                     void emitTo(windowLabel(), "open-new-tab", { url: single.url });
@@ -367,9 +314,6 @@ export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps
                   <Favicon url={single.url} size={13} />
                   <span className={styles.chipLabel}>{single.title}</span>
                 </button>
-                {/* Hide and remove sit side by side deliberately: they read
-                    alike but one is reversible and the other is not, so the
-                    reversible one is offered first. */}
                 <button
                   type="button"
                   className={styles.hide}
@@ -411,10 +355,6 @@ export function BookmarksBar({ onNavigate, onRunBookmarklet }: BookmarksBarProps
                 <span className={styles.chipCount}>{group.bookmarks.length}</span>
                 <ChevronDown size={11} strokeWidth={2.5} className={styles.chipChevron} />
               </button>
-              {/* Hides the whole site at once — "I don't want YouTube on this
-                  bar" is the thing being asked for, not ten separate
-                  decisions. Individual ones can still be hidden from the
-                  hidden page's opposite number, the manager. */}
               <button
                 type="button"
                 className={styles.hide}

@@ -1,16 +1,4 @@
 import { N_ } from "../i18n";
-// Canonical metadata for the remappable browser shortcuts — the source
-// both useGlobalShortcuts.ts's resolved lookup tables and the Settings
-// editor/reference section are built from. Ctrl+1..9 (jump to tab N/last)
-// and the numpad +/- zoom aliases aren't here: they're a systematic block
-// handled separately in both useGlobalShortcuts.ts and shortcuts.rs, not
-// individually remappable.
-//
-// Combo string format: "<key>" or "shift+<key>" — Ctrl is always implied
-// and can't be removed; `<key>` is one of a-z, 0-9, "tab", "=", "-".
-// Must stay in sync with DEFAULT_SHORTCUTS in src-tauri/src/shortcuts.rs —
-// same discipline this file's predecessor already required between
-// useGlobalShortcuts.ts and shortcuts.rs before either was data-driven.
 export interface ShortcutDef {
   id: string;
   label: string;
@@ -43,11 +31,6 @@ export const SHORTCUT_DEFS: ShortcutDef[] = [
   { id: "tab-search", label: N_("Search tabs"), defaultCombo: "shift+a" },
 ];
 
-/** Keys the recorder will accept for a new combo — every key any default
- * combo already uses, plus the rest of the alphabet/digits for picking
- * something new. Digits are included even though 1-9 are reserved for the
- * fixed tab-jump shortcuts — `isReservedCombo` below is what actually keeps
- * the recorder from letting you bind onto those. */
 export const RECORDABLE_KEYS = [..."abcdefghijklmnopqrstuvwxyz0123456789", "tab", "=", "-"];
 
 export function parseCombo(combo: string): { shift: boolean; key: string } | null {
@@ -57,18 +40,8 @@ export function parseCombo(combo: string): { shift: boolean; key: string } | nul
   return { shift, key };
 }
 
-// Physical keys for the punctuation the combos use, by `KeyboardEvent.code`.
 const CODE_KEYS: Record<string, string> = { Equal: "=", Minus: "-", Tab: "tab" };
 
-/** The key a shortcut should be matched on, lower-cased.
- *
- * Normally `e.key`, so a Latin layout other than QWERTY (AZERTY, Dvorak)
- * keeps the letters printed on its keys, as every browser does. But on a
- * non-Latin layout `e.key` is the character that layout types — Ctrl+T on
- * the Russian layout arrives as "е", Ctrl+W as "ц" — and no combo matched
- * at all while the browser's own interface had focus. There the physical
- * key (`e.code`) stands in, which is also what the native hook in
- * shortcuts.rs matches on for a page that has focus. */
 export function shortcutKey(e: { key: string; code?: string }): string {
   const key = e.key.toLowerCase();
   if (key.length !== 1 || key.charCodeAt(0) < 0x80 || !e.code) return key;
@@ -79,10 +52,6 @@ export function shortcutKey(e: { key: string; code?: string }): string {
   return CODE_KEYS[e.code] ?? key;
 }
 
-/** The combo a `keydown` event represents, or null if it isn't a
- * recordable Ctrl(+Shift)+key combo at all (wrong modifiers, or a key
- * outside `RECORDABLE_KEYS`). Requires Ctrl/Cmd; rejects Alt, since neither
- * side of this app's matching supports it. */
 export function comboFromKeyboardEvent(
   e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey"> & { code?: string },
 ): string | null {
@@ -92,9 +61,6 @@ export function comboFromKeyboardEvent(
   return e.shiftKey ? `shift+${key}` : key;
 }
 
-/** Ctrl+1..9 (jump to tab N / last tab) are fixed, not remappable — the
- * recorder rejects picking a bare digit 1-9 as a *new* combo for a
- * different action so it can't silently shadow tab-switching. */
 export function isReservedCombo(combo: string): boolean {
   return /^[1-9]$/.test(combo);
 }
@@ -112,9 +78,6 @@ export function formatComboForDisplay(combo: string): string {
   return `Ctrl+${parsed.shift ? "Shift+" : ""}${keyLabel}`;
 }
 
-/** Resolves every def's *effective* combo (override, or its default) —
- * shared by the Settings editor (to render current values) and
- * useGlobalShortcuts.ts (to build its lookup tables). */
 export function effectiveCombo(def: ShortcutDef, overrides: Record<string, string>): string {
   return overrides[def.id] ?? def.defaultCombo;
 }

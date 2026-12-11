@@ -9,7 +9,7 @@ import {
   translatePage,
   TranslationPlan,
   TranslationProgress,
-} from "../../lib/tauriApi";
+} from "../../lib/ipcApi";
 import { languageName } from "../../lib/languageNames";
 import { useOverlayOpen } from "../../lib/overlayState";
 import { OVERLAY_GAP_PX } from "../../lib/overlayGap";
@@ -19,23 +19,8 @@ import { t } from "../../i18n";
 
 const KIND = "translate";
 const MENU_WIDTH = 260;
-/** Fixed height with an internal scroll: the catalogue is over a hundred
- *  directions, so sizing the window to the list is not an option. */
 const MENU_HEIGHT = 360;
 
-/**
- * One-click page translation.
- *
- * The direction is not something to pick. The page's language is detected and
- * the target comes from settings, so the whole decision is already made by the
- * time the button is clicked — press once to translate, press again to get the
- * original back. Listing `ru→en` and `en→ru` as separate choices, as this did
- * before, exposed the shape of the model files rather than anything a reader
- * cares about.
- *
- * Right-click (or the menu) is for the rarer question: read in a different
- * language, or manage what is downloaded.
- */
 export function TranslateButton({
   activeTabId,
   currentUrl,
@@ -48,25 +33,19 @@ export function TranslateButton({
   const [progress, setProgress] = useState<TranslationProgress | null>(null);
   const [translated, setTranslated] = useState(false);
   const [plan, setPlan] = useState<TranslationPlan | null>(null);
-  /** The direction currently on the page, from "translation-applied". */
   const [applied, setApplied] = useState<{ source: string; target: string } | null>(null);
-  // What `refreshPlan`'s in-flight call is actually for, read back when the
-  // IPC round trip resolves — `activeTabId` itself may have moved on to a
-  // different tab by then (switching right after a page loads is enough:
-  // the request fires ~1.2s after load, the switch can land before it
-  // resolves), and applying a stale plan would show the wrong tab's source
-  // language, and translate the *new* tab with the *old* tab's language pair
-  // on the next click.
   const activeTabIdRef = useRef(activeTabId);
   activeTabIdRef.current = activeTabId;
 
   useEffect(() => {
+    let hideTimer: number | undefined;
     const unlisten = listen<TranslationProgress>("translation-progress", (event) => {
       if (event.payload.tabId !== activeTabId) return;
+      window.clearTimeout(hideTimer);
       setProgress(event.payload);
       if (event.payload.stage === "done") {
         setTranslated(true);
-        setTimeout(() => setProgress(null), 1500);
+        hideTimer = window.setTimeout(() => setProgress(null), 1500);
       }
     });
     const unlistenApplied = listen<{ tabId: string; source: string; target: string }>(
@@ -78,23 +57,12 @@ export function TranslateButton({
       },
     );
     return () => {
+      window.clearTimeout(hideTimer);
       void unlisten.then((fn) => fn());
       void unlistenApplied.then((fn) => fn());
     };
   }, [activeTabId]);
 
-  // A navigation builds a new document, so the previous plan and translation
-  // no longer describe what is on screen. Cleared during the render that
-  // notices the change rather than in an effect — an effect runs after the
-  // paint, so the button showed the previous tab's "translated" state for a
-  // frame on every switch. See useResetOnChange.
-  // The address too, not only the tab: a site that navigates without
-  // reloading (YouTube, most web apps) puts a new, untranslated page in the
-  // same tab, and the button went on claiming it was translated — a click
-  // then "showed the original" of a page nothing had touched.
-  // Without the `#fragment`: jumping to a heading is the same document, still
-  // translated, and the button used to forget that and offer to translate it
-  // again.
   const documentUrl = (currentUrl ?? "").split("#")[0];
   useResetOnChange(`${activeTabId}\u0000${documentUrl}`, () => {
     setTranslated(false);
@@ -103,9 +71,6 @@ export function TranslateButton({
     setPlan(null);
   });
 
-  // The plan is fetched up front rather than on click, so the tooltip can say
-  // what will happen ("Translate from English") and a click needs no round
-  // trip before it starts working.
   const refreshPlan = useCallback(() => {
     if (!activeTabId) return;
     const forTabId = activeTabId;
@@ -120,8 +85,6 @@ export function TranslateButton({
 
   useEffect(() => {
     if (!activeTabId) return;
-    // Delayed a little: on a fresh navigation the page often has no text yet,
-    // and detecting from an empty document gives nothing useful.
     const timer = setTimeout(refreshPlan, 1200);
     return () => clearTimeout(timer);
   }, [activeTabId, documentUrl, refreshPlan]);
@@ -151,8 +114,6 @@ export function TranslateButton({
       void revertTranslation(activeTabId).catch(() => {});
       return;
     }
-    // No usable plan (undetectable language, or no model for the pair): open
-    // the picker instead of failing silently, so there is somewhere to go.
     if (!plan?.source || plan.sameLanguage || !plan.supported) {
       openMenu();
       return;
@@ -220,8 +181,6 @@ export function TranslateButton({
     });
   })();
 
-  // Lit only when there is something to do or something was done, so the icon
-  // is not permanently highlighted on pages already in the reader's language.
   const active = translated || busy || (plan?.supported && !plan.sameLanguage) || undefined;
 
   return (
@@ -245,12 +204,6 @@ export function TranslateButton({
         <Languages size={15} strokeWidth={2.25} />
       </button>
 
-      {/* Progress as a bar under the icon: the toolbar has no room for a
-          percentage, and a 20 MB download otherwise looks like a button that
-          did nothing. Translation reports a real figure too now that results
-          are applied in batches rather than all at the end, so the bar fills
-          for both stages instead of sitting full while the page is worked
-          on. */}
       {busy && (
         <span
           aria-hidden

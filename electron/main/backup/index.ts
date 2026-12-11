@@ -5,20 +5,6 @@ import { writeAtomic } from "../storage/atomicFile";
 import * as archive from "./archive";
 import * as crypto from "./crypto";
 
-// Port of src-tauri/src/backup/mod.rs: everything a person has in this browser, in one encrypted file.
-// In: the profile's own JSON files, the wallpaper and avatar, installed plugins. Out, deliberately: the
-// engine's own storage (cookies, sessions, caches: encrypted against the account that wrote them and
-// most of a gigabyte) and the salvage copies of unreadable settings.
-//
-// The allowlist is the security boundary. A restore writes files using names taken from a file that came
-// from somewhere else; the defence is not a traversal check but INCLUDED: an entry whose name is not one
-// this module put in is refused, so a name cannot escape a directory it was never allowed to leave.
-
-/**
- * The profile's own files, by exact name. Absent on purpose: page_index.json (a derived cache, the
- * largest file by far), sync_state.json (describes THIS device's place in a sync folder) and the
- * directories of installed code and refetchable caches.
- */
 export const INCLUDED: readonly string[] = [
   "bookmarks.json", "bookmark_folders.json", "downloads.json", "hidden_lock.json", "history.json",
   "newtab_shortcuts.json", "permissions.json", "saved_articles.json", "session.json", "settings.json",
@@ -26,18 +12,13 @@ export const INCLUDED: readonly string[] = [
   "translation_sites.json", "avatar.img", "avatar.type", "avatar.pos", "wallpaper.img", "wallpaper.type", "wallpaper.pos",
 ];
 
-/** Directories carried whole: installed plugins, their registry and what each has stored. */
 export const INCLUDED_DIRS: readonly string[] = ["plugins"];
 
-/** Where the manifest sits inside the archive; not in INCLUDED, so a restore reads it without ever writing it. */
 const MANIFEST = ".drift-backup.json";
 
 export interface Manifest {
-  /** Milliseconds since the epoch, formatted wherever it is shown. */
   createdAt: number;
-  /** The version of Drift that wrote it. */
   appVersion: string;
-  /** The profile's name at the time, shown before a restore so nobody overwrites "Work" with "Personal". */
   profileName: string;
   fileCount: number;
 }
@@ -50,11 +31,9 @@ export interface Summary {
 export interface Restored {
   manifest: Manifest;
   files: number;
-  /** The folder (inside the profile) the replaced data was moved into. */
   rollback: string;
 }
 
-/** Files under a directory, depth first. Symbolic links are not followed: a link would pull whatever it points at into the backup. */
 function collectDir(dir: string, into: string[]): void {
   let entries: fs.Dirent[];
   try {
@@ -76,7 +55,6 @@ function includedPaths(profileDir: string): string[] {
   return found;
 }
 
-/** What a backup of this profile would hold, counted rather than guessed. */
 export function summary(profileDir: string): Summary {
   let files = 0;
   let bytes = 0;
@@ -90,10 +68,8 @@ export function summary(profileDir: string): Summary {
   return { files, bytes };
 }
 
-/** The archive path for a file inside the profile: relative and "/" separated, so a backup from Windows restores on anything. */
 const archivePath = (profileDir: string, file: string): string => path.relative(profileDir, file).split(path.sep).join("/");
 
-/** Builds the whole file: archive, compressed, encrypted. */
 export async function create(profileDir: string, profileName: string, password: string, appVersion: string): Promise<Buffer> {
   const entries: archive.Entry[] = [];
   for (const file of includedPaths(profileDir)) {
@@ -115,7 +91,6 @@ export async function create(profileDir: string, profileName: string, password: 
 
 function inflate(bytes: Buffer): Buffer {
   try {
-    // One byte past the limit, so "exactly the limit" and "cut off at the limit" can be told apart.
     return gunzipSync(bytes, { maxOutputLength: archive.MAX_TOTAL_BYTES + 1 });
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE") throw new Error("That backup is larger than this app will restore.");
@@ -141,20 +116,14 @@ function manifestOf(entries: archive.Entry[]): Manifest {
   }
 }
 
-/** Reads a backup without changing anything, so the screen can say whose it was and when before it is opened over somebody's data. */
 export async function inspect(password: string, file: Buffer): Promise<Manifest> {
   return manifestOf(await entriesOf(password, file));
 }
 
-/**
- * Where an archive entry may be written, or an error naming what was refused. Two independent checks:
- * the name is one this module puts in backups, and every component is an ordinary name (no "..", no
- * root, no drive letter, no separator smuggled inside a component).
- */
 export function allowedPath(profileDir: string, name: string): string {
   const refuse = () => new Error(`That backup holds an unexpected file: “${name}”.`);
   const parts = name.split("/");
-  if (parts.some((p) => p === "" || p === "." || p === ".." || p.includes("\\") || p.includes(":"))) throw refuse();
+  if (parts.some((p) => p === "" || p === "." || p === ".." || p.includes("\\") || p.includes(":") || /[. ]$/.test(p))) throw refuse();
   const permitted = parts.length === 1 ? INCLUDED.includes(parts[0]) : INCLUDED_DIRS.includes(parts[0]);
   if (!permitted) throw refuse();
   const destination = path.join(profileDir, ...parts);
@@ -162,7 +131,6 @@ export function allowedPath(profileDir: string, name: string): string {
   return destination;
 }
 
-/** The plugin registry with every plugin switched off and no permission held: they come back installed and off. */
 export function disarmPluginRegistry(data: Buffer): Buffer {
   try {
     const registry = JSON.parse(data.toString("utf8")) as { installed?: unknown };
@@ -176,7 +144,6 @@ export function disarmPluginRegistry(data: Buffer): Buffer {
   }
 }
 
-/** Moves the profile's current data into `rollback`, all of it or none. Aside, not away. */
 function moveAside(profileDir: string, rollback: string): void {
   const moved: string[] = [];
   for (const name of [...INCLUDED, ...INCLUDED_DIRS]) {
@@ -193,11 +160,19 @@ function moveAside(profileDir: string, rollback: string): void {
   }
 }
 
-/**
- * Replaces the profile's data with the backup's. Everything is decrypted, checked and held in memory
- * before a single existing file is touched, and what is replaced is moved aside rather than deleted: a
- * restore that fails halfway either has not started or can be undone by hand.
- */
+const ROLLBACK_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function sweepOldRollbacks(profileDir: string): void {
+  try {
+    for (const name of fs.readdirSync(profileDir)) {
+      const stamp = /^replaced-(\d+)$/.exec(name);
+      if (stamp && Date.now() - Number(stamp[1]) > ROLLBACK_KEEP_MS) fs.rmSync(path.join(profileDir, name), { recursive: true, force: true });
+    }
+  } catch {
+    void 0;
+  }
+}
+
 export async function restore(profileDir: string, password: string, file: Buffer): Promise<Restored> {
   const entries = await entriesOf(password, file);
   const manifest = manifestOf(entries);
@@ -209,13 +184,24 @@ export async function restore(profileDir: string, password: string, file: Buffer
     writable.push([destination, entry.path === "plugins/registry.json" ? disarmPluginRegistry(entry.data) : entry.data]);
   }
 
+  sweepOldRollbacks(profileDir);
   const rollbackName = `replaced-${Date.now()}`;
   const rollback = path.join(profileDir, rollbackName);
   fs.mkdirSync(rollback, { recursive: true });
   moveAside(profileDir, rollback);
-  for (const [destination, data] of writable) {
-    fs.mkdirSync(path.dirname(destination), { recursive: true });
-    writeAtomic(destination, data);
+  try {
+    for (const [destination, data] of writable) {
+      fs.mkdirSync(path.dirname(destination), { recursive: true });
+      writeAtomic(destination, data);
+    }
+  } catch (e) {
+    for (const name of [...INCLUDED, ...INCLUDED_DIRS]) {
+      fs.rmSync(path.join(profileDir, name), { recursive: true, force: true });
+      const aside = path.join(rollback, name);
+      if (fs.existsSync(aside)) fs.renameSync(aside, path.join(profileDir, name));
+    }
+    fs.rmSync(rollback, { recursive: true, force: true });
+    throw new Error(`Couldn’t write the restored files, so nothing was changed: ${(e as Error).message}`);
   }
   return { manifest, files: writable.length, rollback: rollbackName };
 }

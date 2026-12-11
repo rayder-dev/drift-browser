@@ -1,35 +1,23 @@
 import { N_ } from "../i18n";
 
-/** The settings page that lists what is new (`browser://settings#whats-new`). */
 export const WHATS_NEW_PAGE = "whats-new";
 
 export interface ChangelogGroup {
-  /** Heading inside one release. */
   title: string;
   items: string[];
 }
 
 export interface ChangelogEntry {
-  /** Also what "seen" is compared against, so a new entry lights the dot. */
   id: string;
-  /** ISO date, shown in the reader's own language. */
   date: string;
   groups: ChangelogGroup[];
 }
 
-/** Everything that came out on one day, however many entries it was written as. */
 export interface ChangelogDay {
   date: string;
   groups: ChangelogGroup[];
 }
 
-/**
- * The entries as the page shows them: one card per day. Several entries written
- * on the same date (each change is added as its own entry, so as to light the
- * "new" dot) read as one release, and a heading that comes up in more than one
- * of them – "Panel", say – is one list under it, in the order things were
- * written. Days stay in the order their first entry has.
- */
 export function groupByDay(entries: ChangelogEntry[]): ChangelogDay[] {
   const days: ChangelogDay[] = [];
   for (const entry of entries) {
@@ -50,9 +38,414 @@ export function groupByDay(entries: ChangelogEntry[]): ChangelogDay[] {
   return days;
 }
 
-// Newest first. Written for the person using the browser, in plain words, and
-// each line goes through N_ so it is translated like every other string.
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    id: "2026-12-11-floating-video",
+    date: "2026-12-11",
+    groups: [
+      {
+        title: N_("Floating video"),
+        items: [
+          N_("The buttons of a floating video keep working: its tab is no longer put to sleep or slowed down while the video floats."),
+          N_("Pausing a floating YouTube video no longer makes it start again by itself."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-11-engine-update",
+    date: "2026-12-11",
+    groups: [
+      {
+        title: N_("Engine and ad blocking"),
+        items: [
+          N_("The browser engine is updated with the latest security fixes."),
+          N_("Fewer adverts slip through on YouTube when the player fetches its data the old way."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-11-15-licences",
+    date: "2026-11-15",
+    groups: [
+      {
+        title: N_("About Drift"),
+        items: [N_("The About Drift page lists the open-source software Drift is built on, with the licence of each part.")],
+      },
+    ],
+  },
+  {
+    id: "2026-10-31-bug-hunt-2",
+    date: "2026-10-31",
+    groups: [
+      {
+        title: N_("Privacy"),
+        items: [
+          N_("In a private tab, \"Open link in new window\" opens a private window, and a link or search from a private pane of a split opens privately."),
+          N_("A site can no longer switch off \"Block autoplay with sound\" by itself, or get past it with a key press it faked."),
+          N_("The command palette no longer lists the ordinary profile's recent history when opened from a private tab."),
+          N_("In a private tab, the site panel clears and counts that tab's own cookies, and its permission choices are not written to the ordinary profile."),
+          N_("Downloads made in a private window leave the Downloads list once the last private window is closed, and a paused one's partial file is deleted."),
+          N_("Hiding your local network address from WebRTC now covers frames from other sites embedded in a page, not only the page itself."),
+          N_("With fingerprint protection on, a drawing app that reads its canvas over and over no longer gets dark dots in the picture."),
+          N_("Hiding or showing a private folder changes only the bookmarks in it, not a copy of the same page filed elsewhere."),
+          N_("The media panel no longer loads the icon of a site playing in a private window through the ordinary profile."),
+        ],
+      },
+      {
+        title: N_("Tabs"),
+        items: [
+          N_("A row of the media panel for a tab in another window brings that window and tab forward, instead of leaving this window with no tab in front."),
+          N_("Clearing the last hour's downloads no longer stops and deletes a download that is still under way."),
+          N_("A damaged or older list of installed extensions no longer stops Drift from starting."),
+          N_("A tab dragged out into a new window stays pinned, muted or kept awake there, and shows it."),
+          N_("A tab a page opens while another is still opening in the background no longer takes that tab's place in the strip."),
+          N_("A video a page stopped while it was still loading no longer starts by itself once the page has loaded."),
+          N_("A tab whose embedded player was removed while it played is no longer counted as playing for good, so it can go to sleep again."),
+        ],
+      },
+      {
+        title: N_("Pages"),
+        items: [
+          N_("Editing a cookie in Site data changes that cookie, instead of adding a second one for every subdomain, and keeps its cross-site setting."),
+          N_("Ctrl+click or a middle click on a bookmarklet in a bookmarks bar folder runs it, whatever case its address is written in."),
+          N_("A site opened as an app answers F5, Ctrl+R, Alt+Left and Right, and Ctrl+W."),
+          N_("An address typed into the New Tab page's search box without https:// is tried over http when https fails, as in the address bar."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-10-31-bug-hunt",
+    date: "2026-10-31",
+    groups: [
+      {
+        title: N_("Pages"),
+        items: [
+          N_("Links to mail, phone and messenger apps (mailto:, tel:, tg: and the like) open in their program after a question, instead of doing nothing."),
+          N_("Drift no longer offers itself for .html files on the computer, which it cannot open."),
+          N_("A desktop shortcut on Linux to a page with Cyrillic in its address opens that page."),
+          N_("A page that closes itself (\"you can close this window\" after a payment or a sign-in) closes its tab instead of leaving it blank."),
+          N_("A two-finger swipe goes Back or Forward in the page that was swiped, not in another tab."),
+        ],
+      },
+      {
+        title: N_("Privacy"),
+        items: [
+          N_("Retrying a download from a private tab goes through the private session, not the ordinary profile with its logins."),
+          N_("A woken tab puts its saved form values back only on the page they came from."),
+          N_("Sync no longer brings a hidden bookmark out when an ordinary bookmark of the same page exists."),
+          N_("Extensions' items in the right-click menu are not offered in private tabs, so a private page's address and text never reach an extension."),
+          N_("An extension deleting or renaming a bookmark leaves a hidden bookmark of the same page alone."),
+          N_("With \"clear on exit\" on, switching to another profile clears the one being left before the restart, not the next time it is opened."),
+          N_("Saving a video from a page no longer hands the site's cookies to another server the stream redirects to or keeps its pieces on, and a redirect cannot point the download into the home network."),
+        ],
+      },
+      {
+        title: N_("Tabs"),
+        items: [
+          N_("When memory runs short, enough background tabs are put to sleep to actually free it."),
+          N_("One stuck page (an unanswered alert, a hung script) no longer stops every tab after it from going to sleep."),
+          N_("A page's question that was waiting behind another is dropped when its tab is closed, instead of coming up for a tab that is gone."),
+          N_("Resume pressed twice on a paused video download starts it once, not twice into the same file."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-10-30-forward-after-link",
+    date: "2026-10-30",
+    groups: [
+      {
+        title: N_("Tabs"),
+        items: [
+          N_("After Back to a site and a click on a link, Forward no longer jumps to the browser page that was left."),
+          N_("A sleeping tab sent to another address can go Back to the page it showed, and no longer shows that page's title meanwhile."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-10-26-no-forced-dark",
+    date: "2026-10-26",
+    groups: [
+      {
+        title: N_("Pages"),
+        items: [
+          N_("The forced dark mode for web pages is gone, together with its button in the address bar and its schedule: pages look the way their sites made them."),
+          N_("The error page offers the little bird game on every failure to reach a site, not only on a timeout or a lost connection."),
+          N_("The block lists now update by themselves once a day, no manual refresh needed."),
+          N_("Block lists for sites in Russian and neighbouring languages (RU AdList and the AdGuard Russian filter) are fetched too, so the ads of sites like 4PDA that no international list knows are hidden."),
+          N_("On any site, a card with only a picture or an ad frame among the text items of a news feed is hidden as an ad, unless it is built like the items around it."),
+          N_("The \"…\" menu is sorted by meaning, and \"About this site\" shows what was blocked on the page, the site's cookies and its connection."),
+          N_("Back on a new tab no longer leads to an empty page."),
+          N_("A link that turns out to be a file no longer leaves an empty tab behind."),
+          N_("The cross on a download in the list removes it again instead of opening the file."),
+          N_("Restarting to switch a profile or restore a backup works from a portable copy of Drift too."),
+          N_("The little bird game on the error pages also shows in windows that are not very tall."),
+          N_("Minimizing and restoring the window with the squeeze effect no longer plays twice or leaves the window unseen when it is brought back quickly."),
+          N_("A screenshot of a whole page waits for pictures that load as you scroll, and no longer repeats one part of the page."),
+          N_("The \"Make Drift my main browser\" card goes away by itself once the system has been told, and the registration works when Drift is run from its source folder."),
+          N_("The address no longer shows twice, shifted, after a click in the address bar."),
+          N_("A shortcut to a site opens the installed Drift, not a copy that Windows deletes later; when there is none, it says so instead of making a broken shortcut."),
+          N_("Errors of the browser itself are written to logs/drift.log in its data folder, to find the cause of a crash."),
+          N_("Middle click closes a tab again, also when the press and the release land a little apart."),
+          N_("A disk image such as an operating system installer (.iso) is no longer called a program in the downloads list."),
+          N_("Back returns to the History (or another browser page) a site was opened from, and Forward goes on again."),
+          N_("Links on the History, Bookmarks and other browser pages open the site again; Ctrl+click and a middle click open it in a new tab."),
+          N_("A tab dragged onto the bookmarks bar is saved as a bookmark, as in Chrome. A middle click on a tab closes it again."),
+          N_("A tab dragged onto a folder of the bookmarks bar goes into that folder, the hidden bar comes out while a tab is dragged, and the bar says where the page was saved."),
+          N_("The stand-in files the ad blocker answers blocked requests with are refreshed by themselves too, together with the block lists."),
+          N_("Touchpad swipes now go back and forward: two fingers sideways past the edge of a page, and three fingers on a touchpad set to send Back and Forward. Pinching changes the page zoom."),
+        ],
+      },
+      {
+        title: N_("Downloads"),
+        items: [
+          N_("A finished download opens with a click on its row, and each file shows an icon for its kind: music, video, picture, document, archive, program and more."),
+          N_("The \"Program\" badge on a download is amber now instead of alarm red."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-10-21-address-fallback",
+    date: "2026-10-21",
+    groups: [
+      {
+        title: N_("Tabs"),
+        items: [
+          N_("An address typed without http:// opens over plain http again when the site has no https, instead of showing an error."),
+          N_("Reopening a closed tab puts it back in its old place again after a New Tab page was closed."),
+          N_("On a scaled display (125%, 150%) a tab dragged out of the strip opens its window where you dropped it, not further off toward the screen's edge."),
+          N_("On a scaled display the bookmarks bar that slides in at the top, the tab previews and the folded tab column react to the pointer where it really is."),
+          N_("Bookmarking a page while the hidden bookmarks are locked always works now, even for an address that is among them."),
+          N_("Typing sounds no longer stop or carry on wrongly on pages with frames, and stop when you leave the page."),
+          N_("Going to another page stops a translation still running on the last one, instead of it going on with the new page."),
+          N_("A desktop shortcut for a site gets the site's own icon also when the site moves you to another address first, and an older shortcut of the same site keeps its icon."),
+          N_("A user agent set for a site is now what the site's own scripts see too, not only its server."),
+          N_("Search suggestions in Russian and other non-Latin languages no longer come out as garbled characters."),
+          N_("The first YouTube video after starting the browser no longer freezes the whole window for two or three seconds with only its sound playing."),
+          N_("Zoom belongs to its tab: two tabs of one site no longer grow together, and zooming Settings or the New Tab page no longer enlarges the whole browser and hides the address bar under the page."),
+          N_("A screenshot of part of a page in split view takes the part you chose, and a screenshot of a whole page comes out whole on sites that scroll smoothly."),
+        ],
+      },
+      {
+        title: N_("Settings"),
+        items: [
+          N_("New \"About Drift\" page: the browser's version, what it is built on, and a button to check for updates."),
+          N_("WebGPU is off for sites unless you allow it in the site's settings (the icon left of the address): YouTube's and Twitch's players probed it in the background and froze the whole window for nearly three seconds."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-10-21-bug-fixes",
+    date: "2026-10-21",
+    groups: [
+      {
+        title: N_("Tabs"),
+        items: [
+          N_("A link opened with Ctrl+click or the middle mouse button opens in a background tab again, and turning off \"Switch to tabs opened from a link\" works once more."),
+          N_("A window you close while others stay open no longer comes back with its tabs the next time Drift starts."),
+        ],
+      },
+      {
+        title: N_("Pages"),
+        items: [
+          N_("In split view the right-click menu opens where you clicked, in the right pane."),
+          N_("After the browser's interface recovers from a crash, a page no longer stays pushed down under a panel that is gone."),
+          N_("A \"Sign in with…\" window a site opens comes up as a small window of its own, as in other browsers, so the sign-in finishes and returns to the site."),
+          N_("A site opened as an app can ask \"Are you sure?\" again: its questions are shown instead of being answered \"Cancel\" on their own."),
+        ],
+      },
+      {
+        title: N_("Downloads"),
+        items: [
+          N_("A finished download opens with a click on its row, and each file shows an icon for its kind: music, video, picture, document, archive, program and more."),
+          N_("The \"Program\" badge on a download is amber now instead of alarm red."),
+        ],
+      },
+      {
+        title: N_("Window"),
+        items: [
+          N_("Switching profiles with several windows open no longer saves a second window's size and place as the one Drift opens at."),
+          N_("\"Update ready\" is asked once for each new version instead of coming back every few hours after \"Later\"."),
+          N_("A link opened from another program while Drift is starting or waiting for its launch password is no longer lost: it opens once the browser is ready."),
+          N_("The profile button and the profiles list name the first profile in the interface language (\"Profile 1\")."),
+          N_("Shortcuts pressed while a page has the keyboard work fully: Ctrl+F lets you type the search at once, Ctrl+L, F6 and Alt+D move the keyboard into the address bar, and Escape closes the find bar, the bookmark box, the command palette and the task manager, handing the keyboard back to the page."),
+          N_("The task manager is in the \"…\" menu too (it was reachable only with Shift+Esc)."),
+          N_("The \"…\" menu no longer cuts its items short when the translate or dark mode button is not shown."),
+          N_("On a site that is dark by its own design, the address bar no longer offers to turn dark mode \"back on\", including after switching tabs."),
+          N_("Site Data also measures and clears sites on another port (a local server on :8080) and on a plain address."),
+          N_("A page translated on its own no longer flips back to its language and is translated again each time an ad or an embed on it finishes loading."),
+        ],
+      },
+      {
+        title: N_("Downloads"),
+        items: [N_("Saving a video through yt-dlp is no longer thrown off by a yt-dlp settings file of your own.")],
+      },
+      {
+        title: N_("Security"),
+        items: [
+          N_("\"Clear cookies, cache & history on exit\" works again, and now clears as Drift closes instead of at the next start."),
+          N_("Site Data measures and clears a site's local storage and databases without the site being open in a tab."),
+          N_("Websites can no longer tell Drift apart by an old name it used to leave in every page."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-10-20-interface-sounds",
+    date: "2026-10-20",
+    groups: [
+      {
+        title: N_("Identity and interface"),
+        items: [
+          N_("Interface sounds, off until you turn them on: the strike of a typewriter key when a tab opens, the key letting go when it closes, a typewriter bell when a download finishes, with a volume slider, and an optional faint typewriter sound for each key typed in the address bar. They are in the panel behind the pencil on the New Tab page."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-10-19-drag-out-window",
+    date: "2026-10-19",
+    groups: [
+      {
+        title: N_("Identity and interface"),
+        items: [
+          N_("The New Tab page has a panel behind the pencil in its corner, like Chrome's: themes and accent colors, tabs on top or on the side, the bookmarks bar, compact interface, ready-made backgrounds (or a new one each day) with darkening and blur, which parts of the page to show, and the search engine."),
+          N_("Ten of Drift's own pictures (Silk, Polar night, Alpine haze, Still sea, Pine fog, Dune glow, Frosted glass, Smoke, Tides, Stardust) are among the ready-made backgrounds of the New Tab page."),
+          N_("The theme button is gone from the toolbar: on the New Tab page, the pencil in the corner opens themes and the background together (themes are also in Settings)."),
+          N_("Drag a tab up out of the tab bar (or to the left out of the vertical list) to open it in a window of its own. Dragging it toward the page still splits the screen."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-10-18-download-dot",
+    date: "2026-10-18",
+    groups: [
+      {
+        title: N_("Identity and interface"),
+        items: [
+          N_("The downloads dot blinks while something is downloading, and stays still after a download has finished until you open Downloads."),
+          N_("The window opens once the page it starts on has loaded, instead of standing still while the restored pages come in."),
+          N_("Video and audio on a page wait until the page has loaded, then start."),
+          N_("The dot is on the Downloads button only, not on the More button as well."),
+          N_("Right-click the New tab button to open a new tab or a new incognito tab."),
+          N_("A download that failed or was interrupted puts a red mark on the Downloads button until you open Downloads."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-10-18-dark-sites",
+    date: "2026-10-18",
+    groups: [
+      {
+        title: N_("Sites and search"),
+        items: [
+          N_("Forced dark mode no longer recolours a site that is already dark, and YouTube opens in its own dark theme."),
+          N_("The ad blocker catches more mobile ad, telemetry and tracking hosts."),
+          N_("Ads that a page puts in after it has loaded are hidden too, not only the ones that were there at the start."),
+          N_("When a page asks for the ad blocker to be turned off, a notice offers to turn it off for that site and reload."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-10-16-restore-tabs-awake",
+    date: "2026-10-16",
+    groups: [
+      {
+        title: N_("Tabs"),
+        items: [
+          N_("Restored tabs can load all at once: a new option under Settings, Tabs, On launch."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-10-16-folded-tab-list",
+    date: "2026-10-16",
+    groups: [
+      {
+        title: N_("Tabs"),
+        items: [
+          N_("The vertical tab list can be pulled in to a narrow column of icons: drag its edge past the narrowest width, with a little effort. The address bar and the buttons then go across the top, as in Chrome, with the tools behind the chevron, and drag the edge out again to bring everything back."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-10-15-error-pages",
+    date: "2026-10-15",
+    groups: [
+      {
+        title: N_("Pages"),
+        items: [
+          N_("When a page cannot be opened, Drift now says why in plain words, keeps the address you asked for and offers to try again. A small bird game is there while you have no connection. A certificate that has only expired can be opened anyway, a dropped connection is retried by itself, and a tab whose page crashed shows a screen of its own instead of going blank."),
+        ],
+      },
+      {
+        title: N_("Downloads"),
+        items: [
+          N_("A finished download opens with a click on its row, and each file shows an icon for its kind: music, video, picture, document, archive, program and more."),
+          N_("The \"Program\" badge on a download is amber now instead of alarm red."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-10-14-seasonal-mascot",
+    date: "2026-10-14",
+    groups: [
+      {
+        title: N_("Settings"),
+        items: [
+          N_("The bird on the default browser card now changes its outfit with the seasons: a scarf and hat in winter, a flower crown in spring, sunglasses in summer and a scarf with autumn leaves in autumn. You can pin one season in Settings."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-10-14-default-browser-card",
+    date: "2026-10-14",
+    groups: [
+      {
+        title: N_("Settings"),
+        items: [
+          N_("Settings now show whether Drift is your default browser, with a card that has a mascot, and a button that takes you to the Windows page where you make the choice."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-10-14-auto-update",
+    date: "2026-10-14",
+    groups: [
+      {
+        title: N_("Updates"),
+        items: [
+          N_("The browser can now update itself: it looks for a new version every few hours, downloads it in the background and installs it when you close it. It can be switched off in Settings."),
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-10-14-genie-minimize",
+    date: "2026-10-14",
+    groups: [
+      {
+        title: N_("Window"),
+        items: [
+          N_("The window now squeezes into its taskbar button when you minimize it and grows back out of it when you open it again (the genie effect), whether you use the taskbar or the minimize button. Coming back from the taskbar is also smoother."),
+        ],
+      },
+    ],
+  },
   {
     id: "2026-10-11-links-and-tabs",
     date: "2026-10-11",
@@ -238,6 +631,13 @@ export const CHANGELOG: ChangelogEntry[] = [
           N_("Playing on the “no connection” page no longer makes the speaker badge flash on the tab."),
         ],
       },
+      {
+        title: N_("Downloads"),
+        items: [
+          N_("A finished download opens with a click on its row, and each file shows an icon for its kind: music, video, picture, document, archive, program and more."),
+          N_("The \"Program\" badge on a download is amber now instead of alarm red."),
+        ],
+      },
     ],
   },
   {
@@ -267,6 +667,13 @@ export const CHANGELOG: ChangelogEntry[] = [
         title: N_("Pages"),
         items: [
           N_("While there is no connection, the page that says so has a small game: a bird flying between clouds. Space, an arrow or a click lifts it, and your best score is kept."),
+        ],
+      },
+      {
+        title: N_("Downloads"),
+        items: [
+          N_("A finished download opens with a click on its row, and each file shows an icon for its kind: music, video, picture, document, archive, program and more."),
+          N_("The \"Program\" badge on a download is amber now instead of alarm red."),
         ],
       },
     ],
@@ -364,5 +771,4 @@ export const CHANGELOG: ChangelogEntry[] = [
   },
 ];
 
-/** What the newest entry is called, for the "something new" dot. */
 export const LATEST_CHANGELOG_ID = CHANGELOG[0].id;

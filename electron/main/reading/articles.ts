@@ -1,9 +1,6 @@
 import path from "node:path";
 import { readJson, writeAtomic } from "../storage/atomicFile";
 
-// Port of src-tauri/src/reader_mode.rs (the block type and its bounds) and saved_articles/storage.rs.
-// saved_articles.json: the reading panel's text-only extractions, kept with a note of the person's own.
-
 export type ReadingBlock =
   | { type: "heading"; level: number; text: string }
   | { type: "paragraph"; text: string }
@@ -11,20 +8,14 @@ export type ReadingBlock =
   | { type: "quote"; text: string }
   | { type: "image"; src: string; alt: string };
 
-/**
- * Most blocks kept from one extraction, and the most text across all of them. An article is hundreds of
- * blocks and tens of thousands of characters; these are an order of magnitude above that. A page can
- * call the bridge directly with a payload of any size, which would otherwise reach the panel and,
- * if saved, the disk.
- */
+const MAX_ARTICLES = 500;
+const MAX_NOTE = 20_000;
 const MAX_BLOCKS = 2000;
 const MAX_TOTAL_CHARS = 400_000;
-/** A title and a site name are one line each in the panel's header. */
 const MAX_HEADING_CHARS = 300;
 
 const cut = (text: string, max: number) => Array.from(text).slice(0, max).join("");
 
-/** Turns whatever a page reported into well-formed blocks inside the bounds; anything else is dropped. */
 export function clampBlocks(raw: unknown): ReadingBlock[] {
   if (!Array.isArray(raw)) return [];
   let budget = MAX_TOTAL_CHARS;
@@ -65,7 +56,6 @@ export interface SavedArticle {
   title: string;
   siteName: string;
   blocks: ReadingBlock[];
-  /** The person's own text, separate from the frozen extraction. */
   note: string;
   savedAt: number;
 }
@@ -85,7 +75,6 @@ export class SavedArticlesStore {
     this.entries = Array.isArray(raw) ? raw.filter(isArticle).map((a) => ({ ...a, siteName: a.siteName ?? "", note: a.note ?? "" })) : [];
   }
 
-  /** Newest first. */
   list(): SavedArticle[] {
     return [...this.entries].sort((a, b) => b.savedAt - a.savedAt);
   }
@@ -94,7 +83,6 @@ export class SavedArticlesStore {
     return this.entries.some((e) => e.url === url);
   }
 
-  /** Saving an address again refreshes the snapshot and keeps the id and the note. */
   add(url: string, title: string, siteName: string, blocks: ReadingBlock[]): SavedArticle {
     const existing = this.entries.find((e) => e.url === url);
     if (existing) {
@@ -104,6 +92,10 @@ export class SavedArticlesStore {
     }
     const entry: SavedArticle = { id: `${Date.now()}-${this.entries.length}`, url, title, siteName, blocks, note: "", savedAt: Date.now() };
     this.entries.push(entry);
+    if (this.entries.length > MAX_ARTICLES) {
+      this.entries.sort((a, b) => b.savedAt - a.savedAt);
+      this.entries.length = MAX_ARTICLES;
+    }
     this.save();
     return entry;
   }
@@ -116,7 +108,7 @@ export class SavedArticlesStore {
   updateNote(id: string, note: string): SavedArticle | null {
     const entry = this.entries.find((e) => e.id === id);
     if (!entry) return null;
-    entry.note = note;
+    entry.note = note.slice(0, MAX_NOTE);
     this.save();
     return entry;
   }

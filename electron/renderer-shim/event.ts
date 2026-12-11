@@ -1,4 +1,3 @@
-// Stand-in for @tauri-apps/api/event. One subscription to the bridge, fanned out by event name.
 import { bridge, invoke } from "./core";
 
 export interface Event<T> {
@@ -8,6 +7,10 @@ export interface Event<T> {
 }
 export type EventCallback<T> = (event: Event<T>) => void;
 export type UnlistenFn = () => void;
+export type EventName = string;
+export interface Options {
+  target?: string | { kind: string; label?: string };
+}
 
 const handlers = new Map<string, Set<EventCallback<unknown>>>();
 let nextId = 1;
@@ -17,11 +20,17 @@ function attach(): void {
   if (attached) return;
   attached = true;
   bridge().onEvent((e) => {
-    for (const h of handlers.get(e.event) ?? []) h({ event: e.event, id: nextId++, payload: e.payload });
+    for (const h of [...(handlers.get(e.event) ?? [])]) {
+      try {
+        h({ event: e.event, id: nextId++, payload: e.payload });
+      } catch (error) {
+        console.error(`a listener of "${e.event}" failed:`, error);
+      }
+    }
   });
 }
 
-export async function listen<T>(event: string, handler: EventCallback<T>): Promise<UnlistenFn> {
+export async function listen<T>(event: string, handler: EventCallback<T>, _options?: Options): Promise<UnlistenFn> {
   attach();
   let set = handlers.get(event);
   if (!set) handlers.set(event, (set = new Set()));
@@ -31,7 +40,7 @@ export async function listen<T>(event: string, handler: EventCallback<T>): Promi
   };
 }
 
-export async function once<T>(event: string, handler: EventCallback<T>): Promise<UnlistenFn> {
+export async function once<T>(event: string, handler: EventCallback<T>, _options?: Options): Promise<UnlistenFn> {
   const off = await listen<T>(event, (e) => {
     off();
     handler(e);
@@ -39,7 +48,6 @@ export async function once<T>(event: string, handler: EventCallback<T>): Promise
   return off;
 }
 
-/** Page-to-page and page-to-main events go through the main process (command `emit_event`, ported in Phase 3). */
 export async function emit(event: string, payload?: unknown): Promise<void> {
   await invoke("emit_event", { event, payload });
 }

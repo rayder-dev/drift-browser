@@ -3,18 +3,9 @@ import { createPortal } from "react-dom";
 import { Sunrise, X } from "lucide-react";
 import { useTabSystem } from "../../state/useTabSystem";
 import { domainOf } from "../../lib/url";
-// Reused rather than duplicated: this is the same "startup offer" shape as
-// SessionRestorePrompt (overlay/panel/header/tabList/actions), just for a
-// different offer — see that component for the class-by-class rundown.
 import styles from "./SessionRestorePrompt.module.css";
 import { t, tn } from "../../i18n";
 
-/**
- * Startup offer to reopen sites `lib/habitMemory.ts` found a repeated
- * around-this-time-of-day pattern for. Purely a local history aggregation —
- * nothing is sent anywhere, and nothing opens unless the user says so, same
- * "ask first" contract as SessionRestorePrompt.
- */
 export function HabitSuggestionPrompt() {
   const { pendingHabitSites, openHabitSites, dismissHabitSites } = useTabSystem();
 
@@ -30,9 +21,6 @@ export function HabitSuggestionPrompt() {
   if (!pendingHabitSites) return null;
 
   const sites = pendingHabitSites;
-  // Whole sentences, not an English phrase dropped between two translated
-  // halves: Russian read "Обычно вы посещаете these 3 sites примерно в это
-  // время", with "Открыть them" on the button.
   const subtitle =
     sites.length === 1
       ? t("You tend to visit this site around this time.")

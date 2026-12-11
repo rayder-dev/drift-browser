@@ -54,8 +54,6 @@ describe("ModalShell", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  /** The audit's finding: Tab used to walk straight out of an open dialog
-   * into the chrome behind it. */
   it("wraps focus from the last control back to the first", async () => {
     render(<Dialog />);
     const third = screen.getByRole("button", { name: "third" });
@@ -78,13 +76,11 @@ describe("ModalShell", () => {
         <Dialog />
       </>,
     );
-    // Three forward tabs from the last control must never land outside.
     screen.getByRole("button", { name: "third" }).focus();
     for (let i = 0; i < 3; i++) await userEvent.tab();
     expect(screen.getByRole("button", { name: "outside" })).not.toHaveFocus();
   });
 
-  /** Closing used to drop focus to <body>, losing a keyboard user's place. */
   it("returns focus to the element that opened it", async () => {
     function Harness() {
       const [open, setOpen] = useState(false);
@@ -126,8 +122,6 @@ describe("ModalShell", () => {
     expect(overlay.style.zIndex).toBe(String(MODAL_LAYER.confirm));
   });
 
-  /** Settings and Shortcuts used to share one hard-coded z-index, so which
-   * sat on top was decided by render order. */
   it("gives every named modal layer a distinct order", () => {
     const values = Object.values(MODAL_LAYER);
     expect(new Set(values).size).toBe(values.length);
@@ -136,18 +130,6 @@ describe("ModalShell", () => {
   });
 });
 
-/**
- * `ModalShell` draws the backdrop, owns the focus trap and the stacking, and
- * deliberately leaves the *card* to whatever it is wrapping — its own panel
- * class sets nothing but position. That division works right up until a
- * dialog forgets its half, and then there is no card at all: the text and
- * buttons float in the middle of a dimmed screen, which reads as the window
- * having gone fullscreen rather than as a question being asked. The close
- * confirmation shipped like that.
- *
- * Every caller is found by reading the source rather than listed here, so a
- * dialog added later is held to the same rule instead of quietly escaping it.
- */
 describe("every dialog drawn in a ModalShell", () => {
   const root = resolve("src");
 
@@ -161,8 +143,6 @@ describe("every dialog drawn in a ModalShell", () => {
     });
   }
 
-  /** The class each caller hands to `ModalShell`, with the stylesheet it
-   * comes from. */
   const cards = tsxFiles(root).flatMap((file) => {
     const source = readFileSync(file, "utf8");
     const tag = /<ModalShell[\s\S]*?>/.exec(source);
@@ -184,15 +164,10 @@ describe("every dialog drawn in a ModalShell", () => {
   });
 
   it.each(cards)("$name draws a surface of its own", ({ klass, css }) => {
-    // `String.raw`, because a plain template literal quietly swallows the
-    // backslashes and leaves a pattern that matches nothing — which looks
-    // exactly like every dialog failing the check.
     const rule = new RegExp(String.raw`\.${klass}\s*\{([^}]*)\}`).exec(
       readFileSync(css, "utf8"),
     );
     expect(rule, `.${klass} is not in ${basename(css)}`).not.toBeNull();
-    // A background is what makes it a card rather than a hole in the
-    // backdrop; the border and the radius are what make it look like one.
     expect(rule![1]).toMatch(/background:/);
     expect(rule![1]).toMatch(/border-radius:/);
   });

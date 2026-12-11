@@ -1,36 +1,18 @@
-/**
- * The anti-fingerprinting script, against stand-in canvas/audio/navigator
- * objects.
- *
- * jsdom has no real canvas, which does not matter: the script patches
- * prototypes and calls through to whatever the engine provided, so fakes of
- * the right shape drive every path. The script is read out of the Rust
- * source, so what is tested is what ships.
- *
- * The invariants worth pinning are the ones where a plausible-looking
- * implementation is useless or harmful: noise that changes between two reads
- * in the same page (detectable, and averageable away), noise that is the
- * same across pages (a fingerprint in its own right), alpha being touched
- * (visible), and audio buffers being noised twice over (compounding).
- */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const SOURCE = resolve("src-tauri/src/fingerprint.rs");
+const SOURCE = resolve("electron/main/injected/fingerprint.inject.js");
+
+const TOKEN = "test-token";
 
 function noiseScript(enabled = true): string {
-  const rust = readFileSync(SOURCE, "utf8");
-  const start = rust.indexOf('const TEMPLATE: &str = r##"');
-  const end = rust.indexOf('"##;', start);
-  if (start === -1 || end === -1) throw new Error("the fingerprint script is not where this expects");
-  return rust.slice(rust.indexOf('r##"', start) + 4, end).replace("__INITIAL_ENABLED__", String(enabled));
+  return readFileSync(SOURCE, "utf8").replace("__INITIAL_ENABLED__", String(enabled)).replace("__CONTROL_TOKEN__", JSON.stringify(TOKEN));
 }
 
 const WIDTH = 20;
 const HEIGHT = 10;
 
-/** Deterministic starting pixels, so any difference is the script's doing. */
 function basePixels(): Uint8ClampedArray {
   const data = new Uint8ClampedArray(WIDTH * HEIGHT * 4);
   for (let i = 0; i < data.length; i += 4) {
@@ -42,11 +24,6 @@ function basePixels(): Uint8ClampedArray {
   return data;
 }
 
-/**
- * A fresh window with the canvas/audio/navigator surfaces the script looks
- * for. Per install, because the script's own seed is per document and the
- * point of several tests is to compare two documents.
- */
 function install(enabled = true) {
   class FakeImageData {
     constructor(
@@ -77,8 +54,6 @@ function install(enabled = true) {
       return this.context;
     }
     toDataURL() {
-      // Stands in for the encoder: the hash a fingerprinting script takes is
-      // a function of the pixels, so the pixels are what this returns.
       return "data:," + Array.from(this.context.pixels).join(",");
     }
   }
@@ -122,7 +97,7 @@ function install(enabled = true) {
 
   return {
     win,
-    api: win.__driftFingerprint as { setEnabled(v: boolean): void },
+    api: win.__driftFingerprint as { setEnabled(v: boolean, token?: string): void },
     canvas: () => new FakeCanvas(),
     audio: () => new FakeAudioBuffer(),
     navigator: () => new FakeNavigator() as unknown as Navigator,
@@ -139,8 +114,6 @@ describe("canvas", () => {
   });
 
   it("gives the same answer twice within one document", () => {
-    // Two different answers is a detectable countermeasure, and lets a site
-    // average the noise away over enough reads.
     const { canvas } = install();
     const c = canvas();
 
@@ -148,17 +121,22 @@ describe("canvas", () => {
   });
 
   it("gives different answers in two different documents", () => {
-    // A seed that persisted would be the identifier this exists to prevent,
-    // just moved somewhere else.
     const a = install().canvas().toDataURL();
     const b = install().canvas().toDataURL();
 
     expect(a).not.toBe(b);
   });
 
+  it("a canvas read and written back again and again stays within one unit of where it began", () => {
+    const { canvas } = install();
+    const c = canvas();
+    const ctx = c.getContext() as unknown as { getImageData(): { data: Uint8ClampedArray }; putImageData(i: unknown): void; pixels: Uint8ClampedArray };
+    for (let i = 0; i < 50; i++) ctx.putImageData(ctx.getImageData());
+    const base = basePixels();
+    for (let i = 0; i < base.length; i++) expect(Math.abs(ctx.pixels[i] - base[i])).toBeLessThanOrEqual(1);
+  });
+
   it("never touches the alpha channel", () => {
-    // A pixel whose transparency shifts can become visible, and code that
-    // tests `alpha === 255` for opacity would start failing.
     const { canvas } = install();
     const pixels = canvas().toDataURL().slice("data:,".length).split(",").map(Number);
 
@@ -168,8 +146,6 @@ describe("canvas", () => {
   });
 
   it("leaves the image visually intact", () => {
-    // Every channel within one unit of where it started: invisible to the
-    // eye, and to anything measuring the picture rather than hashing it.
     const { canvas } = install();
     const pixels = canvas().toDataURL().slice("data:,".length).split(",").map(Number);
     const expected = [120, 130, 140, 255];
@@ -180,7 +156,6 @@ describe("canvas", () => {
   });
 
   it("leaves the original canvas alone", () => {
-    // The page may well go on drawing to it and showing it.
     const { canvas } = install();
     const c = canvas();
     c.toDataURL();
@@ -198,9 +173,18 @@ describe("canvas", () => {
   it("starts perturbing as soon as Rust flips the flag on an open tab", () => {
     const off = install(false);
     const untouched = off.canvas().toDataURL();
-    off.api.setEnabled(true);
+    off.api.setEnabled(true, TOKEN);
 
     expect(off.canvas().toDataURL()).not.toBe(untouched);
+  });
+
+  it("cannot be switched off by a caller that does not know the secret (a page)", () => {
+    const on = install(true);
+    const perturbed = on.canvas().toDataURL();
+    on.api.setEnabled(false);
+    on.api.setEnabled(false, "guess");
+
+    expect(on.canvas().toDataURL()).toBe(perturbed);
   });
 });
 
@@ -214,8 +198,6 @@ describe("WebGL", () => {
   });
 
   it("answers with something plausible rather than blank", () => {
-    // An empty string is as distinctive as the truth, and code branching on
-    // the vendor should land on an ordinary path.
     const { gl } = install();
 
     expect(String(gl().getParameter(37445)).length).toBeGreaterThan(0);
@@ -237,8 +219,6 @@ describe("audio", () => {
   });
 
   it("does not compound when the same buffer is read twice", () => {
-    // A page may legitimately read one channel many times; noising it again
-    // each time would drift the audio away from itself.
     const { audio } = install();
     const buffer = audio();
     const first = Array.from(buffer.getChannelData());

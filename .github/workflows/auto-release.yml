@@ -1,0 +1,48 @@
+name: Auto release
+
+on:
+  push:
+    branches: [main]
+    paths: [package-lock.json]
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Did the engine change?
+        id: engine
+        run: |
+          git rev-parse -q --verify HEAD~1 >/dev/null || exit 0
+          before=$(git show HEAD~1:package-lock.json | node scripts/lock-electron-version.mjs)
+          after=$(node scripts/lock-electron-version.mjs < package-lock.json)
+          echo "before=$before after=$after"
+          if [ -n "$after" ] && [ "$before" != "$after" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Raise the version and tag it
+        id: tag
+        if: steps.engine.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          version=$(npm version patch --no-git-tag-version)
+          git commit -am "Release ${version} [skip ci]"
+          git tag "${version}"
+          git push origin HEAD:main "${version}"
+          echo "tag=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and publish
+        if: steps.engine.outputs.changed == 'true'
+        run: gh workflow run release.yml --ref "${{ steps.tag.outputs.tag }}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

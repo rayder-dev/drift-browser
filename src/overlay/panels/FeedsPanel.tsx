@@ -1,8 +1,8 @@
-import { emitTo } from "@tauri-apps/api/event";
+import { emitTo } from "@ipc/event";
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, Rss } from "lucide-react";
-import { hideOverlay } from "../../lib/tauriApi";
-import type { Feed } from "../../lib/tauriApi";
+import { hideOverlay } from "../../lib/ipcApi";
+import type { Feed } from "../../lib/ipcApi";
 
 import { t } from "../../i18n";
 import { windowLabel } from "../../lib/windowLabel";
@@ -11,15 +11,6 @@ export interface FeedsPayload {
   feeds: Feed[];
 }
 
-/**
- * The feeds a page says it publishes.
- *
- * Two things to do with one, and this offers both rather than guessing:
- * copy the address, which is what someone with a reader elsewhere wants, or
- * open it, which is what someone checking whether it is the right feed
- * wants. Nothing here subscribes to anything — see `src-tauri/src/feeds.rs`
- * on why discovery and reading are deliberately separate.
- */
 export function FeedsPanel({ payload }: { payload: FeedsPayload }) {
   const [copied, setCopied] = useState<string | null>(null);
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -34,16 +25,12 @@ export function FeedsPanel({ payload }: { payload: FeedsPayload }) {
       .then(() => {
         setCopied(url);
         if (resetTimer.current) clearTimeout(resetTimer.current);
-        // Long enough to be read, short enough that the row is back to
-        // normal before anyone comes back to copy a second one.
         resetTimer.current = setTimeout(
           () => setCopied((current) => (current === url ? null : current)),
           1500,
         );
       })
       .catch(() => {
-        // Clipboard access can be refused; saying nothing would look like
-        // the button did nothing at all.
         setCopied("failed");
       });
   }
@@ -103,7 +90,6 @@ export function FeedsPanel({ payload }: { payload: FeedsPayload }) {
               type="button"
               style={buttonStyle}
               onClick={() => {
-                // Through the chrome's own path, like every other panel.
                 void hideOverlay();
                 void emitTo(windowLabel(), "open-new-tab", { url: feed.url });
               }}

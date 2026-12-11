@@ -1,13 +1,8 @@
-/* --- The user's own background ---------------------------------------
-   One layer under everything else: the picture, exactly as it was given to
-   us. `position: fixed` so it covers the viewport rather than the
-   (scrollable) content, and it takes no pointer events — clicking a
-   photograph should do nothing at all.
+:root {
+  --panel-ms: 240ms;
+  --panel-ease: cubic-bezier(0.33, 1, 0.68, 1);
+}
 
-   There used to be a second layer over it — a flat veil, black at 45% or
-   white at 55%, whichever the theme wanted — put there to keep the text
-   legible whatever the picture was. It did that by washing out every
-   picture equally, which is most of what the user sees on this page. */
 .wallpaper {
   position: fixed;
   inset: 0;
@@ -16,34 +11,23 @@
   background-position: center;
   background-repeat: no-repeat;
   pointer-events: none;
+  transition: right var(--panel-ms) var(--panel-ease);
 }
 
-/* Everything the page draws sits above that layer.
-   The exclusions are not incidental: this selector is more specific than a
-   plain class, so anything positioned by its own rule has that rule
-   overridden here and is dropped back into the centred flex column. That is
-   how the controls ended up sitting on the wordmark, and how the tagline —
-   `position: absolute; bottom: 20px` in its own rule — ended up in the
-   middle of the page, printed across the shortcut grid. */
 .page > *:not(.wallpaper):not(.wallpaperControls):not(.wallpaperAdjust):not(.tagline) {
   position: relative;
   z-index: 1;
 }
 
-/* Parked in the corner and faint until approached — see the comment at its
-   call site: this page is looked at constantly and configured once. */
 .wallpaperControls {
   position: fixed;
   right: 16px;
   top: 16px;
-  /* Above the drag surface, which is itself above the page's content —
-     otherwise the buttons that end a reposition would be under the very
-     layer that swallows the clicks. */
   z-index: 3;
   display: flex;
   gap: 6px;
   opacity: 0;
-  transition: opacity 140ms var(--ease-out, ease-out);
+  transition: opacity 140ms var(--ease-out, ease-out), right var(--panel-ms) var(--panel-ease);
 }
 
 .page:hover .wallpaperControls,
@@ -66,21 +50,47 @@
   cursor: pointer;
 }
 
+.editButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.editButton:hover,
+.editButton[aria-expanded="true"] {
+  color: var(--text-primary);
+  border-color: var(--accent);
+}
+
+.page[data-panel="open"] {
+  padding-right: 360px;
+}
+
+.page[data-panel="open"] .wallpaper {
+  right: 360px;
+}
+
+.page[data-panel="open"] .wallpaperControls {
+  right: 376px;
+  opacity: 1;
+}
+
 .wallpaperButton:hover {
   color: var(--text-primary);
   border-color: var(--accent);
 }
 
-/* The controls fade in on hover, which is right for a page looked at all day
-   and wrong the moment it is being edited: the buttons that end the edit
-   must not disappear because the pointer went to the middle of the picture
-   to drag it. */
 .page:has(.wallpaperAdjust) .wallpaperControls {
   opacity: 1;
 }
 
-/* Same shape as the buttons beside it, minus everything that says "press
-   me" — it is the label for the mode, not a way out of it. */
 .wallpaperHint {
   display: flex;
   align-items: center;
@@ -94,17 +104,6 @@
   font-size: 12px;
 }
 
-/* The drag surface: the whole window, above the picture and below the
-   controls, so a drag anywhere moves the picture but "Done" is still a
-   button.
-
-   It is a `<button>` because that is what it is — a focusable control that
-   answers to the pointer and the arrow keys — and every one of the resets
-   below is load-bearing rather than tidiness. A button carries a background
-   and a border from the browser's own stylesheet, and this one is the size
-   of the window: unreset, it paints an opaque grey sheet over the entire
-   page the moment repositioning starts, hiding the picture being positioned
-   and everything else with it. */
 .wallpaperAdjust {
   position: fixed;
   inset: 0;
@@ -127,29 +126,14 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  /* `safe`: when the content is taller than the window, plain `center` let
-     it overflow upwards too, past the top edge, where no scrolling reaches. */
   justify-content: safe center;
   position: relative;
   overflow: auto;
   padding: 24px 24px 20px;
   background: var(--bg-app);
+  transition: padding-right var(--panel-ms) var(--panel-ease);
 }
 
-/* The page settles into place instead of appearing already there.
- *
- * This document is built fresh for every new tab, so this plays on each one
- * — which is exactly why it is small and quick: 200ms, a few pixels of
- * rise, and the three parts arriving a beat apart so the eye follows the
- * wordmark down to the search field and on to the shortcuts. Nothing is
- * delayed by more than a tenth of a second, so nothing has to be waited out
- * before typing.
- *
- * A keyframe rather than `@starting-style` because these need staggering,
- * and an `animation-delay` is the only part of that story that has to be
- * written per element. `backwards` fill so the delayed ones start invisible
- * rather than flashing in at full opacity first. Stopped entirely under
- * prefers-reduced-motion by the global rule in theme.css. */
 @keyframes riseIn {
   from {
     opacity: 0;
@@ -186,9 +170,6 @@
   flex-shrink: 0;
 }
 
-/* The incognito mask's wink: the right eye closes into a small arch and opens
-   again, once, shortly after the page appears. Animating `d` between two
-   paths with the same commands redraws the eye smoothly. */
 @keyframes maskWink {
   0%,
   100% {
@@ -265,16 +246,6 @@
   width: min(560px, 90vw);
 }
 
-/* "Add" flows into the first free cell like any tile, so removing a shortcut
-   closes the gap by pulling "Add" into it rather than leaving a hole with a
-   stranded button underneath.
- *
- * The exception is a row it would start on its own — when the grid is exactly
- * full (or still empty), the next cell is column 1 of a new row, and a lone
- * button hard against the left edge under a full row reads as a failed
- * seventh shortcut. `nth-child` counts it directly: "Add" is always the last
- * child, so matching `6n + 1` is precisely "it landed in the first column of
- * a fresh row". Then it spans the row and centres, as below. */
 .shortcutAdd:nth-child(6n + 1) {
   grid-column: 1 / -1;
   justify-self: center;
@@ -328,9 +299,6 @@
   color: var(--accent);
 }
 
-/* Only reachable via the tile's own hover/focus (see the rule below) so it
-   doesn't clutter the grid at rest — the same disclosure pattern TabCard
-   uses for its own per-tab close button. */
 .shortcutRemove {
   position: absolute;
   top: -6px;
@@ -363,9 +331,6 @@
   color: #ffffff;
 }
 
-/* Over a theme's picture the text can land on anything -- a red sun, a pink
-   stripe, a yellow wave. A halo in the panel colour keeps it readable on all
-   of them without putting a plate behind it. */
 .page[data-scene] .shortcutLabel,
 .page[data-scene] .tagline,
 .page[data-scene] .wordmarkText {
@@ -391,12 +356,6 @@
   text-align: center;
 }
 
-/* Over a wallpaper the labels sat directly on the photo in the theme's
-   secondary text colour — grey on a light theme, and unreadable on any
-   busy or pale part of the picture. Each one gets a small chip in the panel
-   colour instead, the same material as the background controls in the
-   corner, so it reads on any picture while the picture itself stays
-   untouched. */
 .page[data-wallpaper] .shortcutLabel {
   width: auto;
   max-width: 100%;
@@ -407,10 +366,6 @@
   color: var(--text-primary);
 }
 
-/* The wordmark and the tagline stand straight on the picture, with no chip
-   behind them — the logo is meant to be seen on the wallpaper, not in a
-   box. Light text with a soft shadow keeps them readable on pale and busy
-   parts of a photo alike, which is what the chip used to be for. */
 .page[data-wallpaper] .wordmarkText,
 .page[data-wallpaper] .tagline {
   color: #ffffff;
@@ -423,9 +378,6 @@
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
 }
 
-/* Spans the full grid width rather than sitting in one 42px-wide cell — a
-   URL/name form needs real room, and the grid otherwise has no wider slot
-   to offer it. */
 .shortcutAddForm {
   grid-column: 1 / -1;
   display: flex;
@@ -498,17 +450,6 @@
   background: var(--bg-tabbar-hover);
 }
 
-/* Along the bottom edge, out of the column the rest of the page is centred
-   in — it is a line to notice once, not part of what anyone came here to
-   use. `z-index` because it is positioned and the wallpaper is a painted
-   layer at 0. */
-/* In the flow at the foot of the page rather than `position: absolute;
-   bottom: 20px`. Pinned, it sat on whatever reached the bottom of a short
-   window — in a split-view pane, or any window under ~650px tall, it was
-   printed across the "Add" shortcut. Pushed down by an auto margin instead,
-   matched by the spacer above (`.page::before`) so the content between
-   them stays centred; where there is no room left, both margins are zero
-   and the page simply scrolls. */
 .page::before {
   content: "";
   flex-shrink: 0;
@@ -533,8 +474,6 @@
     width: min(340px, 90vw);
   }
 
-  /* Same rule as above against three columns instead of six — the row
-     "Add" would start alone is a different one at this width. */
   .shortcutAdd:nth-child(3n + 1) {
     grid-column: 1 / -1;
     justify-self: center;

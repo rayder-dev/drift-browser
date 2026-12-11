@@ -1,12 +1,11 @@
 import { ReactNode, useContext, useEffect, useState } from "react";
-import { ChevronDown, FolderOpen, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ChevronDown, FolderOpen, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
 import {
   clearBrowsingData,
   ClearDataKind,
   ClearDataRange,
   CustomEngine,
   NEW_TAB_URL,
-  makeDefaultBrowser,
   clearPageTextIndex,
   getSyncStatus,
   pickDownloadDir,
@@ -22,9 +21,10 @@ import {
   setAppLockPassword,
   SettingsPatch,
   StartupMode,
+  type MascotSeason,
   BudgetPolicy,
   TabBudgetRule,
-} from "../../lib/tauriApi";
+} from "../../lib/ipcApi";
 import { useResetOnChange } from "../../hooks/useResetOnChange";
 import { effectiveMinTabWidth, MIN_TAB_WIDTH } from "../../lib/tabLayout";
 import { ThemePicker } from "../ThemeSwitcher/ThemePicker";
@@ -36,30 +36,16 @@ import { SettingsSlider } from "./SettingsSlider";
 import { SettingPreview } from "./SettingPreview";
 import styles from "./TabSettings.module.css";
 import { TranslationSection } from "./TranslationSection";
+import { DefaultBrowserCard } from "./DefaultBrowserCard";
+import { resolveSeason } from "../../lib/season";
 import { listen } from "../../lib/events";
 
 import { N_, t, tn } from "../../i18n";
 
-/** One page of the settings sidebar, or nothing.
- *
- * Wrapped around each settings card so the card can say which page it
- * belongs to without being moved next to its neighbours in this file. A
- * card on a page nobody is looking at is not rendered at all rather than
- * hidden with CSS: several of these do real work on mount (reading the
- * user's styles off disk, asking the sync folder how it is getting on), and
- * a wall of cards all doing that at once is what made this page slow to open
- * back when it was a wall.
- */
 function Group({ id, children }: { id: string; children: ReactNode }) {
   return useContext(SettingsCategoryContext) === id ? <>{children}</> : null;
 }
 
-/** Per-tab CPU/RAM budgets, and the per-site exceptions to them.
- *
- * The two numbers are the whole feature for most people; the rules exist for
- * the two cases a number cannot express on its own — the site whose
- * background tab is the point (a music player), and the site you already
- * know spins for nothing. See src-tauri/src/throttle. */
 function TabBudgetSection({
   settings,
   patchSettings,
@@ -214,10 +200,6 @@ function TabBudgetSection({
               className={styles.smallButton}
               disabled={!host.trim()}
               onClick={() => {
-                // Replacing rather than appending when the same host is
-                // added twice: two rules for one host would both match, and
-                // the one that lost would sit in the list looking like it
-                // was in effect.
                 write([
                   ...rules.filter((rule) => rule.host !== host.trim().toLowerCase()),
                   {
@@ -241,13 +223,6 @@ function TabBudgetSection({
   );
 }
 
-/** Storing the text of visited pages, which is a bigger ask than storing
- * their addresses — so it gets its own row, its own explanation, and a way to
- * throw away what has already been captured. */
-/** The privacy signals, link cleaning, tracking prevention, the approximate
- * location, the warnings, and automatic deletion of old history. One block of
- * rows, each a single setting — see src-tauri/src/privacy.rs for what the
- * browser does with them. */
 function PrivacyProtectionsSection({
   settings,
   patchSettings,
@@ -363,9 +338,6 @@ function PrivacyProtectionsSection({
   );
 }
 
-/** The password asked for when the browser starts. Set, changed and removed
- * here; asked for by the lock screen (src/lock/LockGate.tsx) before anything
- * else loads. */
 function AppLockSection() {
   const [status, setStatus] = useState<AppLockStatus | null>(null);
   const [current, setCurrent] = useState("");
@@ -399,7 +371,10 @@ function AppLockSection() {
       setRepeat("");
       setMessage(remove ? t("Password removed.") : t("Password saved."));
     } catch {
-      setMessage(t("That isn't the current password."));
+      setMessage(enabled ? t("That isn't the current password.") : t("Couldn’t save the password."));
+      setCurrent("");
+      setNext("");
+      setRepeat("");
     } finally {
       setBusy(false);
     }
@@ -416,10 +391,32 @@ function AppLockSection() {
         </span>
         <span style={{ opacity: 0.75, fontSize: 12 }}>{enabled ? t("On") : t("Off")}</span>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "0 0 8px" }}>
+      <div
+        role="note"
+        style={{
+          display: "flex",
+          gap: 8,
+          alignItems: "flex-start",
+          margin: "0 0 8px",
+          padding: "9px 12px",
+          borderRadius: 8,
+          border: "1px solid var(--warning, #d9a441)",
+          background: "color-mix(in srgb, var(--warning, #d9a441) 10%, transparent)",
+          fontSize: 12,
+          lineHeight: 1.45,
+          color: "var(--text-primary)",
+          maxWidth: 460,
+        }}
+      >
+        <TriangleAlert size={14} strokeWidth={2.25} style={{ flexShrink: 0, marginTop: 1, color: "var(--warning, #d9a441)" }} />
+        <span>
+          {t("Remember this password: it cannot be recovered. If you forget it, close Drift and delete the file app_lock.json in your profile folder (the lock screen shows where it is) – the password goes, your bookmarks, history and tabs stay.")}
+        </span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "stretch", gap: 8, padding: "0 0 8px" }}>
         {enabled && (
           <input
-            className={styles.textInput}
+            className={`${styles.textInput} ${styles.passwordInput}`}
             type="password"
             autoComplete="off"
             placeholder={t("Current password")}
@@ -428,7 +425,7 @@ function AppLockSection() {
           />
         )}
         <input
-          className={styles.textInput}
+          className={`${styles.textInput} ${styles.passwordInput}`}
           type="password"
           autoComplete="new-password"
           placeholder={enabled ? t("New password") : t("Password")}
@@ -436,7 +433,7 @@ function AppLockSection() {
           onChange={(e) => setNext(e.target.value)}
         />
         <input
-          className={styles.textInput}
+          className={`${styles.textInput} ${styles.passwordInput}`}
           type="password"
           autoComplete="new-password"
           placeholder={t("Repeat password")}
@@ -498,8 +495,6 @@ function PageTextIndexSection({
         />
       </label>
 
-      {/* Offered whatever the toggle says: someone turning it *off* is the
-          person most likely to want what was already captured gone. */}
       <div className={styles.row} style={{ alignItems: "flex-start" }}>
         <span className={styles.rowLabel}>
           {t("Stored page text")}
@@ -524,7 +519,6 @@ function PageTextIndexSection({
 
 
 
-/** How long ago, in the coarsest unit that is still honest. */
 function timeAgo(at: number): string {
   if (!at) return "never";
   const seconds = Math.max(0, Math.round((Date.now() - at) / 1000));
@@ -537,13 +531,6 @@ function timeAgo(at: number): string {
   return days + (days === 1 ? " day ago" : " days ago");
 }
 
-/** What a finished sync actually did, in a sentence.
- *
- * "Synced" on its own is not worth showing. The question a person has after
- * pressing the button is whether the other machine was found at all, and a
- * report of no peers answers it. `unreadable` is called out separately
- * because its usual cause is a passphrase that does not match, which
- * otherwise looks exactly like a device that has never synced. */
 function describeReport(report: SyncReport): string {
   const parts: string[] = [
     report.peers === 0
@@ -567,12 +554,6 @@ function describeReport(report: SyncReport): string {
   return parts.join(" · ");
 }
 
-/** Bookmarks, folders and history across several machines — see
- * src-tauri/src/sync.
- *
- * Its own component because it is the only part of this page that *runs*
- * something and reports back, so it holds state (in flight, last outcome)
- * that no other setting here needs. */
 function SyncSection({
   settings,
   patchSettings,
@@ -585,12 +566,6 @@ function SyncSection({
   const [outcome, setOutcome] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
-  // Read once on mount: the last sync may have happened in a previous run of
-  // the app, or on the interval while this page was closed. And listened for
-  // afterwards, because it also happens on the interval while this page is
-  // *open* — the backend announces every run (see `sync-finished` in
-  // sync/mod.rs), and without this the line went on naming the last sync the
-  // user had started by hand.
   useEffect(() => {
     getSyncStatus()
       .then((status) => setLastSyncAt(status.lastSyncAt))
@@ -615,6 +590,9 @@ function SyncSection({
       .catch((error: unknown) => setFailure(String(error)))
       .finally(() => setRunning(false));
   }
+
+  const [passphraseDraft, setPassphraseDraft] = useState(settings.syncPassphrase);
+  useEffect(() => setPassphraseDraft(settings.syncPassphrase), [settings.syncPassphrase]);
 
   return (
     <div className={styles.section}>
@@ -697,8 +675,14 @@ function SyncSection({
               className={styles.textInput}
               type="password"
               placeholder={t("Optional")}
-              value={settings.syncPassphrase}
-              onChange={(e) => patchSettings({ syncPassphrase: e.target.value })}
+              value={passphraseDraft}
+              onChange={(e) => setPassphraseDraft(e.target.value)}
+              onBlur={() => {
+                if (passphraseDraft !== settings.syncPassphrase) patchSettings({ syncPassphrase: passphraseDraft });
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
+              }}
             />
           </label>
 
@@ -723,17 +707,6 @@ function SyncSection({
   );
 }
 
-/** Collapsible description for a setting.
- *
- * These used to be printed under every label, which made the settings page a
- * wall of prose and left cards wildly different heights — one six-line
- * paragraph was worth five other settings. The text is worth keeping, so it
- * moves behind a chevron next to the label: closed by default, one click to
- * read it.
- *
- * The chevron lives inside the row's `<label>`, so a plain click on it would
- * also toggle the setting it belongs to — `preventDefault` is what stops the
- * label from forwarding the activation to its control. */
 function Hint({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
@@ -761,10 +734,6 @@ function Hint({ children }: { children: ReactNode }) {
   );
 }
 
-/** One-per-line hostname list editor, backing the three allowlist/whitelist
- * settings below (referrer protection, HTTPS-only, clear-on-exit). Parses
- * on blur rather than every keystroke so typing "example.co" doesn't get
- * treated as a complete (wrong) entry mid-word. */
 function HostListField({
   label,
   hint,
@@ -806,8 +775,6 @@ function HostListField({
   );
 }
 
-/** One-per-line list editor for plain text lines (startup pages). Same
- * commit-on-blur reasoning as HostListField. */
 function LineListField({
   label,
   hint,
@@ -850,19 +817,6 @@ function LineListField({
   );
 }
 
-/** Add/remove editor for per-site user agents (`Settings.siteUserAgents`).
- *
- * The setting has been honoured by the backend all along — a header rewrite
- * in `adblock::webview_filter`, scoped to the named host and its
- * subdomains — but there was nowhere to set it: the only way in was to
- * close the browser and hand-edit `settings.json`, which is not a feature,
- * it is a file format. This is the missing half.
- *
- * Hosts are normalised by `Settings::apply_patch` on the way in (lowercased,
- * reduced to a bare host if a whole URL was pasted), so the row shown after
- * the round-trip may not read exactly as it was typed. The duplicate check
- * here only lowercases — it is a hint, not the rule, and the rule lives in
- * one place. */
 function SiteUserAgentEditor({
   agents,
   onChange,
@@ -878,8 +832,6 @@ function SiteUserAgentEditor({
   const duplicate = entries.some(([h]) => h.toLowerCase() === trimmedHost);
   const canAdd = Boolean(trimmedHost) && Boolean(ua.trim()) && !duplicate;
 
-  // Same rule as `EngineEditor`: a form that will not accept something has
-  // to say why rather than presenting a greyed-out button and no reason.
   const problem =
     !host.trim() && !ua.trim()
       ? null
@@ -962,9 +914,6 @@ function SiteUserAgentEditor({
   );
 }
 
-/** Add/remove editor for keyword search engines. The keyword is what makes
- * one usable (`w rust` → Wikipedia), so it's the first field and the one
- * validated before the row can be added. */
 function EngineEditor({
   engines,
   onChange,
@@ -977,26 +926,15 @@ function EngineEditor({
   const [template, setTemplate] = useState("");
 
   const keywordOk = /^\S+$/.test(keyword.trim());
-  const templateOk = template.includes("%s");
+  const templateOk = template.includes("%s") && /^https?:\/\//i.test(template.trim());
   const duplicate = engines.some((e) => e.keyword === keyword.trim().toLowerCase());
-  // A keyword that is also a built-in engine's id does not sit next to that
-  // engine, it hides it: `buildSearchUrl` resolves an id against the custom
-  // list first, so an engine keyworded "google" quietly became what the
-  // "Google" entry in the default-engine dropdown searched. Refused here and
-  // again in `normalize_engines` (src-tauri/src/settings/storage.rs).
   const reserved =
     RESERVED_ENGINE_KEYWORDS.includes(keyword.trim().toLowerCase()) && keywordOk;
   const canAdd = keywordOk && templateOk && !duplicate && !reserved;
 
-  // Why the button is refusing, in the order the fields are filled in.
-  //
-  // It used to just sit there greyed out: the rule it enforces (the address
-  // needs a %s) is written in the hint above, which is collapsed by default,
-  // so from the outside a correctly-refusing button and a broken one look
-  // exactly the same. Anything a form will not accept, it has to say.
   const problem =
     !keyword.trim() && !template.trim()
-      ? null // untouched form: nothing to complain about yet
+      ? null
       : !keyword.trim()
         ? t("Give it a keyword – the word you type before the query.")
         : !keywordOk
@@ -1011,27 +949,18 @@ function EngineEditor({
                 ? t("The address needs %s where the query goes. Search the site once, copy the address of the results page, and replace what you searched for with %s.")
                 : null;
 
-  // A pasted results-page address, with the query still in it — the common
-  // shape of "I copied this out of the address bar". Offering the edit is
-  // better than describing it: the person already has the right URL, only
-  // one value in it has to become a placeholder.
   const suggestion = (() => {
     if (templateOk || !template.trim()) return null;
     let url: URL;
     try {
       url = new URL(template.trim());
     } catch {
-      return null; // not a whole address (yet) — nothing to point at
+      return null;
     }
-    // The last non-empty parameter: on a search URL that is nearly always
-    // the query itself, and the earlier ones are language or source tags.
     const entries = Array.from(url.searchParams.entries()).filter(([, value]) => value.trim());
     const last = entries[entries.length - 1];
     if (!last) return null;
     url.searchParams.set(last[0], "%s");
-    // `%s` must survive as those two characters; URLSearchParams escapes the
-    // percent sign on the way out, which would leave the engine looking
-    // right and never matching.
     return { param: last[0], url: url.toString().replace(/%25s/g, "%s") };
   })();
 
@@ -1095,7 +1024,6 @@ function EngineEditor({
           value={template}
           onChange={(e) => setTemplate(e.target.value)}
           onKeyDown={(e) => {
-            // Enter finishes the row, the way it finishes any other form.
             if (e.key === "Enter") add();
           }}
         />
@@ -1128,9 +1056,6 @@ const CLEAR_KINDS: { id: ClearDataKind; label: string }[] = [
   { id: "site-data", label: N_("All other site data") },
 ];
 
-/** "Clear now", as opposed to the clear-on-exit sweep above it. Deliberately
- * a two-step (pick, then press) with an explicit result line — this deletes
- * things and can't be undone. */
 function ClearDataBlock() {
   const [kinds, setKinds] = useState<Set<ClearDataKind>>(new Set(["history", "cache"]));
   const [range, setRange] = useState<ClearDataRange>("all");
@@ -1208,9 +1133,6 @@ function ClearDataBlock() {
 interface TabSettingsProps {
   settings: Settings;
   patchSettings: (patch: SettingsPatch) => void;
-  /** Theme selection (and, for Custom, its two colors), owned by the page
-   * (see SettingsPage.tsx) — none of this is part of `Settings`, it lives in
-   * per-profile localStorage. */
   theme?: {
     selection: ThemeSelection;
     setSelection: (next: ThemeSelection) => void;
@@ -1220,14 +1142,11 @@ interface TabSettingsProps {
   };
 }
 
-// Settings and the patch function are passed in rather than read from
-// TabSystemContext: this renders inside the `browser://settings` page
-// (src/settings/SettingsPage.tsx), a separate webview document with no
-// access to the main window's context.
 export function TabSettings({ settings, patchSettings, theme }: TabSettingsProps) {
   return (
     <>
       <Group id="startup">
+        <DefaultBrowserCard season={resolveSeason(settings.mascotSeason)} />
         <div className={styles.section}>
           <span className={styles.sectionTitle}>{t("Startup & Homepage")}</span>
 
@@ -1290,6 +1209,25 @@ export function TabSettings({ settings, patchSettings, theme }: TabSettingsProps
             />
           </label>
 
+          <label
+            className={styles.row}
+            style={settings.startupMode === "restore-session" ? undefined : { opacity: 0.5 }}
+          >
+            <span className={styles.rowLabel}>
+              {t("Load all restored tabs at launch")}
+              <Hint>
+                {t("Opens every tab's page right away instead of leaving them asleep until you click them. Slower to start with many tabs.")}
+              </Hint>
+            </span>
+            <input
+              className={styles.checkbox}
+              type="checkbox"
+              disabled={settings.startupMode !== "restore-session"}
+              checked={settings.restoreTabsAwake}
+              onChange={(e) => patchSettings({ restoreTabsAwake: e.target.checked })}
+            />
+          </label>
+
           <label className={styles.row}>
             <span className={styles.rowLabel}>
               {t("Reopen the window where it was")}
@@ -1307,6 +1245,42 @@ export function TabSettings({ settings, patchSettings, theme }: TabSettingsProps
 
           <label className={styles.row}>
             <span className={styles.rowLabel}>
+              {t("Mascot's season")}
+              <Hint>
+                {t("The bird on the default browser card dresses for the season. Automatic follows the calendar; pick a season to keep it all year.")}
+              </Hint>
+            </span>
+            <select
+              className={styles.select}
+              value={settings.mascotSeason}
+              onChange={(e) => patchSettings({ mascotSeason: e.target.value as MascotSeason })}
+            >
+              <option value="auto">{t("Automatic")}</option>
+              <option value="standard">{t("Drifty, travelling light")}</option>
+              <option value="winter">{t("Winter")}</option>
+              <option value="spring">{t("Spring")}</option>
+              <option value="summer">{t("Summer")}</option>
+              <option value="autumn">{t("Autumn")}</option>
+            </select>
+          </label>
+
+          <label className={styles.row}>
+            <span className={styles.rowLabel}>
+              {t("Update the browser automatically")}
+              <Hint>
+                {t("Looks for a new version every few hours and downloads it in the background. It is installed when you close the browser.")}
+              </Hint>
+            </span>
+            <input
+              className={styles.checkbox}
+              type="checkbox"
+              checked={settings.checkForUpdates}
+              onChange={(e) => patchSettings({ checkForUpdates: e.target.checked })}
+            />
+          </label>
+
+          <label className={styles.row}>
+            <span className={styles.rowLabel}>
               {t("Warn before closing several tabs at once")}
               <Hint>
                 {t("Asks for confirmation when closing a window holding more than one tab.")}
@@ -1319,22 +1293,6 @@ export function TabSettings({ settings, patchSettings, theme }: TabSettingsProps
               onChange={(e) => patchSettings({ warnClosingMultipleTabs: e.target.checked })}
             />
           </label>
-
-          <div className={styles.row}>
-            <span className={styles.rowLabel}>
-              {t("Default browser")}
-              <Hint>
-                {t("Registers Drift with Windows and opens the Default apps page – Windows only lets you make the choice there yourself.")}
-              </Hint>
-            </span>
-            <button
-              type="button"
-              className={styles.smallButton}
-              onClick={() => void makeDefaultBrowser()}
-            >
-              {t("Make default")}
-            </button>
-          </div>
 
           <label className={styles.row}>
             <span className={styles.rowLabel}>
@@ -1356,29 +1314,6 @@ export function TabSettings({ settings, patchSettings, theme }: TabSettingsProps
       <Group id="search">
         <div className={styles.section}>
           <span className={styles.sectionTitle}>{t("Search")}</span>
-
-          <label className={styles.row}>
-            <span className={styles.rowLabel}>{t("Default search engine")}</span>
-            <select
-              className={styles.select}
-              value={settings.searchEngine}
-              onChange={(e) => patchSettings({ searchEngine: e.target.value })}
-            >
-              {SEARCH_ENGINES.map((engine) => (
-                <option key={engine.id} value={engine.id}>
-                  {engine.label}
-                </option>
-              ))}
-              {/* A keyword engine can also be the default one, so it doesn't
-                  have to be retyped as a "custom" template as well. */}
-              {settings.customEngines.map((engine) => (
-                <option key={engine.keyword} value={engine.keyword}>
-                  {engine.label || engine.keyword}
-                </option>
-              ))}
-              <option value="custom">{t("Custom…")}</option>
-            </select>
-          </label>
 
           {settings.searchEngine === "custom" && (
             <label className={styles.row}>
@@ -1475,7 +1410,6 @@ export function TabSettings({ settings, patchSettings, theme }: TabSettingsProps
               onChange={(e) => patchSettings({ uiLanguage: e.target.value })}
             >
               <option value="auto">{t("Same as Windows")}</option>
-              {/* Each language named in itself, so it can be found from any other. */}
               <option value="en">English</option>
               <option value="ru">Русский</option>
             </select>
@@ -1664,22 +1598,6 @@ export function TabSettings({ settings, patchSettings, theme }: TabSettingsProps
             />
           </label>
 
-          {settings.tabLayout === "vertical" && (
-            <label className={styles.row}>
-              <span className={styles.rowLabel}>{t("Sidebar width")}</span>
-              <SettingPreview kind="sidebarWidth" settings={settings} />
-              <SettingsSlider
-                className={styles.slider}
-                min={160}
-                max={320}
-                step={10}
-                value={settings.sidebarWidth}
-                format={(v) => `${v} px`}
-                onCommit={(v) => patchSettings({ sidebarWidth: v })}
-              />
-            </label>
-          )}
-
           <span className={styles.subTitle}>{t("Behaviour")}</span>
 
           <label className={styles.row}>
@@ -1797,25 +1715,6 @@ export function TabSettings({ settings, patchSettings, theme }: TabSettingsProps
           </label>
 
           <label className={styles.row}>
-            <span className={styles.rowLabel}>
-              {t("Preview size")}
-              <Hint>
-                {t("Applies to every tab's preview at once")}
-              </Hint>
-            </span>
-            <SettingPreview kind="previewWidth" settings={settings} />
-            <SettingsSlider
-              className={styles.slider}
-              min={160}
-              max={420}
-              step={10}
-              value={settings.previewWidth}
-              format={(v) => `${v} px`}
-              onCommit={(v) => patchSettings({ previewWidth: v })}
-            />
-          </label>
-
-          <label className={styles.row}>
             <span className={styles.rowLabel}>{t("Automatically refresh previews")}</span>
             <SettingPreview kind="autoRefreshPreviews" settings={settings} />
             <input
@@ -1861,20 +1760,6 @@ export function TabSettings({ settings, patchSettings, theme }: TabSettingsProps
               type="checkbox"
               checked={settings.showAudioStatus}
               onChange={(e) => patchSettings({ showAudioStatus: e.target.checked })}
-            />
-          </label>
-
-          <label className={styles.row}>
-            <span className={styles.rowLabel}>{t("Preview animation speed")}</span>
-            <SettingPreview kind="previewSpeed" settings={settings} />
-            <SettingsSlider
-              className={styles.slider}
-              min={100}
-              max={400}
-              step={20}
-              value={settings.previewAnimationSpeedMs}
-              format={(v) => `${v} ${t("ms")}`}
-              onCommit={(v) => patchSettings({ previewAnimationSpeedMs: v })}
             />
           </label>
 
@@ -1945,79 +1830,20 @@ export function TabSettings({ settings, patchSettings, theme }: TabSettingsProps
 
           <label className={styles.row}>
             <span className={styles.rowLabel}>
-              {t("Force dark mode on web pages")}
+              {t("Touchpad swipes")}
               <Hint>
-                {t("Darkens pages that have no dark theme of their own. Pictures and video keep their colours.")}
+                {t("Two fingers sideways past the edge of a page go back and forward, and so do three fingers if the touchpad is set to send Back and Forward. Pinching changes the page zoom.")}
               </Hint>
             </span>
-            <SettingPreview kind="forceDark" settings={settings} />
             <input
               className={styles.checkbox}
               type="checkbox"
-              checked={settings.forceDarkWebContent}
-              disabled={settings.forceDarkFollowsTheme}
-              onChange={(e) => patchSettings({ forceDarkWebContent: e.target.checked })}
-            />
-          </label>
-
-          <label className={styles.row}>
-            <span className={styles.rowLabel}>
-              {t("Minimum text size")}
-              <Hint>
-                {settings.minimumFontSize === 0
-                  ? t("Off – pages render text at whatever size they ask for.")
-                  : t("No page may render text smaller than {0}px.", { 0: settings.minimumFontSize })}{" "}
-                {t("Enforced by the engine while laying text out, so no page can override it. Takes effect after restarting the browser – the engine fixes this when it starts and cannot be told a different value while it is running.")}
-              </Hint>
-            </span>
-            <SettingPreview kind="minimumFontSize" settings={settings} />
-            <SettingsSlider
-              className={styles.slider}
-              min={0}
-              max={24}
-              step={1}
-              value={settings.minimumFontSize}
-              format={(v) => (v === 0 ? t("Off") : `${v} px`)}
-              onCommit={(v) => patchSettings({ minimumFontSize: v })}
-            />
-          </label>
-
-          <label className={styles.row}>
-            <span className={styles.rowLabel}>
-              {t("Follow the time of day")}
-              <Hint>
-                {t("Turns the setting above on at night and off during the day, on the same schedule the browser's own theme already uses. Without this the window goes dark in the evening while the pages in it stay white.")}
-              </Hint>
-            </span>
-            <SettingPreview kind="forceDarkSchedule" settings={settings} />
-            <input
-              className={styles.checkbox}
-              type="checkbox"
-              checked={settings.forceDarkFollowsTheme}
-              onChange={(e) => patchSettings({ forceDarkFollowsTheme: e.target.checked })}
+              checked={settings.touchpadGestures}
+              onChange={(e) => patchSettings({ touchpadGestures: e.target.checked })}
             />
           </label>
 
           <span className={styles.subTitle}>{t("Zoom")}</span>
-
-          <label className={styles.row}>
-            <span className={styles.rowLabel}>
-              {t("Default zoom")}
-              <Hint>
-                {Math.round(settings.defaultZoom * 100)}{t("% – applied to pages with no remembered level of their own.")}
-              </Hint>
-            </span>
-            <SettingPreview kind="defaultZoom" settings={settings} />
-            <SettingsSlider
-              className={styles.slider}
-              min={25}
-              max={300}
-              step={5}
-              value={Math.round(settings.defaultZoom * 100)}
-              format={(v) => `${v}%`}
-              onCommit={(v) => patchSettings({ defaultZoom: v / 100 })}
-            />
-          </label>
 
           <label className={styles.row}>
             <span className={styles.rowLabel}>
@@ -2255,6 +2081,22 @@ export function TabSettings({ settings, patchSettings, theme }: TabSettingsProps
             />
           </label>
 
+          <label className={styles.row}>
+            <span className={styles.rowLabel}>
+              {t("Update the block lists by itself")}
+              <Hint>
+                {t("Fetches the EasyList and EasyPrivacy lists once a day while the browser is open, so new ads are blocked without waiting for a browser update. Without it the lists that came with the browser are used.")}
+              </Hint>
+            </span>
+            <input
+              className={styles.checkbox}
+              type="checkbox"
+              checked={settings.adblockAutoUpdate}
+              disabled={!settings.adblockEnabled}
+              onChange={(e) => patchSettings({ adblockAutoUpdate: e.target.checked })}
+            />
+          </label>
+
           <HostListField
             label={t("Sites where ads are allowed")}
             hint={t("One hostname per line – blocking is skipped entirely on these. Also added here by the shield in the address bar.")}
@@ -2347,9 +2189,9 @@ export function TabSettings({ settings, patchSettings, theme }: TabSettingsProps
 
           <label className={styles.row}>
             <span className={styles.rowLabel}>
-              {t("Clear cookies, cache & history on next launch")}
+              {t("Clear cookies, cache & history on exit")}
               <Hint>
-                {t("Swept when the browser next starts, not on close. Cache clears fully; cookies and history skip the sites below.")}
+                {t("Swept as the browser closes (after a crash, when it next starts). Cache clears fully; cookies and history skip the sites below.")}
               </Hint>
             </span>
             <input

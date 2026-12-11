@@ -1,12 +1,7 @@
 import { useEffect, useState } from "react";
 import { listen } from "./events";
-import { listSavedArticles, SavedArticle } from "./tauriApi";
+import { listSavedArticles, SavedArticle } from "./ipcApi";
 
-/**
- * Live saved-articles list — same pattern as `lib/bookmarks.ts`'s
- * `useBookmarks`, kept in sync via the "saved-articles-changed" event every
- * save/remove/note-update command broadcasts.
- */
 export function useSavedArticles() {
   const [articles, setArticles] = useState<SavedArticle[]>([]);
 

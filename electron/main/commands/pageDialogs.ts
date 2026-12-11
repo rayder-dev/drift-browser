@@ -2,7 +2,6 @@ import type { PageDialogs } from "../dialogs/pageDialogs";
 import type { BrowserEngine } from "../engine/BrowserEngine";
 import { bool, optStr, record } from "../ipc/validate";
 
-/** answer_page_dialog: the browser's reply to a page's alert, confirm, prompt or sign-in request. */
 export function registerPageDialogCommands(engine: BrowserEngine, dialogs: PageDialogs): void {
   engine.commands.register("answer_page_dialog", {
     allow: ["chrome", "overlay"],

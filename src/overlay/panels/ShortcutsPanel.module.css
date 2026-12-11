@@ -1,6 +1,3 @@
-/* A full-height side panel on the right of the content area, in the same
-   shape as the stash list (StashesPanel.module.css): its own opaque ground,
-   an edge and a shadow facing the page it sits beside. */
 .page {
   height: 100%;
   overflow-y: auto;

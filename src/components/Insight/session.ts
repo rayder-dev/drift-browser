@@ -6,7 +6,6 @@ import { EmulationModel } from "./emulation";
 import { NetworkModel } from "./networkModel";
 import { HIGHLIGHT_CONFIG, type Payload } from "./protocol";
 
-/** Sessions being taken down, by tab. */
 const detaching = new Map<string, Promise<void>>();
 
 export type PaneId = "elements" | "console" | "sources" | "network" | "performance" | "memory" | "application" | "rendering";
@@ -19,8 +18,6 @@ export interface ExecutionContext {
   isDefault: boolean;
 }
 
-/** A request from one pane to show something in another: a node from the
- * Console in Elements, a stack frame in Sources, a request in Network. */
 export interface RevealRequest {
   pane: PaneId;
   seq: number;
@@ -30,8 +27,6 @@ export interface RevealRequest {
   requestKey?: string;
 }
 
-/** Every protocol event any pane listens to. Asked for once, up front, so
- * nothing that happens while a pane is not showing is missed. */
 const EVENTS = [
   "Runtime.consoleAPICalled",
   "Runtime.exceptionThrown",
@@ -148,7 +143,6 @@ export class DevtoolsSession {
     });
     this.cdp.on("Overlay.inspectModeCanceled", () => this.inspecting.set(false));
     this.cdp.on("Runtime.inspectRequested", (p) => {
-      // `inspect(el)` typed in the Console.
       if (p.object?.subtype === "node" && p.object.objectId) {
         void this.dom.revealObject(p.object.objectId).then(() => this.show("elements"));
       }
@@ -157,8 +151,6 @@ export class DevtoolsSession {
 
   async attach(): Promise<void> {
     try {
-      // A session for this tab that is still being taken down must finish
-      // first, or its "disable" calls could land after this one's "enable".
       await detaching.get(this.tabId);
       await this.cdp.listen(EVENTS);
       await this.cdp.send("Page.enable");
@@ -166,7 +158,6 @@ export class DevtoolsSession {
       this.mainFrameId = frameTree.frame.id;
       this.network.mainFrameId = frameTree.frame.id;
       this.url = frameTree.frame.url;
-      // The console replays what the page already logged on enable.
       await this.cdp.send("Runtime.enable");
       this.cdp.fire("Log.enable");
       await this.cdp.send("Network.enable", { maxPostDataSize: 65536 });
@@ -182,8 +173,6 @@ export class DevtoolsSession {
     }
   }
 
-  /** Puts the page back as it was before the tools attached: nothing
-   * paused, no breakpoints, no throttling or emulation left behind. */
   detach(): void {
     const { cdp } = this;
     if (!cdp.attached) return;
@@ -223,7 +212,6 @@ export class DevtoolsSession {
     this.reveal.set({ pane, seq: ++this.revealSeq, ...details });
   }
 
-  /** Opens a script position in Sources — a console link, a stack frame. */
   showLocation(scriptId: string | undefined, url: string | undefined, line: number, column = 0): boolean {
     const location = this.debugger.uiLocation(scriptId, url, line, column);
     if (!location) return false;
@@ -231,15 +219,11 @@ export class DevtoolsSession {
     return true;
   }
 
-  /** The default context of the main frame: where the Console runs code
-   * unless another frame is picked. */
   mainContextId(): number | undefined {
     for (const c of this.contexts.values()) if (c.isDefault && c.frameId === this.mainFrameId) return c.id;
     return undefined;
   }
 
-  /** Selects the element under a point of the page (the context menu's
-   * "Inspect"); `x`/`y` are the webview's raw pixels. */
   async inspectAt(x: number, y: number) {
     try {
       const { result } = await this.cdp.send("Runtime.evaluate", { expression: "window.devicePixelRatio", returnByValue: true });
@@ -252,7 +236,7 @@ export class DevtoolsSession {
       })) as Payload;
       if (backendNodeId) await this.dom.revealBackend(backendNodeId);
     } catch {
-      /* nothing there, or the page moved on */
+      void 0;
     }
     this.show("elements");
   }
@@ -261,9 +245,6 @@ export class DevtoolsSession {
 const MAX_SESSIONS = 6;
 const sessions = new Map<string, DevtoolsSession>();
 
-/** The tools' session for a tab, attached on first use. Sessions stay
- * alive while the panel is open, so switching back to a tab finds its
- * console and network log as they were — a handful at most. */
 export function sessionFor(tabId: string): DevtoolsSession {
   let session = sessions.get(tabId);
   if (session) {
@@ -293,8 +274,6 @@ export function closeAllSessions() {
   sessions.clear();
 }
 
-/** Takes the element highlight and picker off every tab but this one —
- * they belong to the page in front. */
 export function quietOtherSessions(tabId: string) {
   sessions.forEach((s, id) => {
     if (id === tabId) return;

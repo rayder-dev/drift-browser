@@ -5,30 +5,22 @@ import * as backup from "../backup";
 import type { BrowserEngine } from "../engine/BrowserEngine";
 import { noArgs, record, str } from "../ipc/validate";
 import { pickFile, pickSavePath } from "../lib/dialogs";
+import { relaunchBrowser } from "../lib/stableExe";
 import type { ProfilesStore } from "../profiles/profiles";
-import { flushAll } from "../storage/atomicFile";
+import { forgetPublishedState } from "../sync";
+import { flushAll, freezeDeferred, writeAtomic } from "../storage/atomicFile";
 
 const UI = ["chrome", "overlay", "internal"] as const;
-/** Its own extension, not .zip: double-clicking one should not open an archiver that calls it damaged. */
 const EXTENSION = "driftbackup";
 const FILTER = [{ name: "Drift backup", extensions: [EXTENSION] }];
 
-/** Restarts so every store reads the restored files: left running, the first save would write its in-memory copy back over them. */
 function restart(): void {
   flushAll();
-  app.relaunch();
+  relaunchBrowser((options) => app.relaunch(options));
   app.exit(0);
 }
 
-/**
- * The encrypted profile backup. Port of commands/backup.rs. The password never leaves this process; it is
- * turned into a key, used and dropped, which is why a restore asks for the file twice (once to look inside
- * it, once to open it) rather than holding a decrypted profile between the two screens.
- */
 export function registerBackupCommands(engine: BrowserEngine, profiles: ProfilesStore, profileDir: string, afterRestore: () => void = restart): void {
-  // The one backup path a restore will act on: set by a successful inspect, used up by the restore after
-  // it. A restore wipes the profile, so "this exact path just came back from a real file dialog" is the
-  // confirmation: a page cannot reach it, because a script cannot drive a native dialog.
   let pending: string | null = null;
 
   const profileName = () => profiles.list().find((p) => p.id === profiles.activeId())?.name ?? "This profile";
@@ -43,11 +35,10 @@ export function registerBackupCommands(engine: BrowserEngine, profiles: Profiles
       const suggested = `${Array.from(name).map((c) => (/[\p{L}\p{N}]/u.test(c) ? c : "-")).join("").toLowerCase()}.${EXTENSION}`;
       const destination = await pickSavePath(suggested, FILTER);
       if (!destination) return null;
-      // Settings changed a moment ago still sit in the queue for a few seconds; a backup in that window would miss them.
       flushAll();
       const bytes = await backup.create(profileDir, name, a.password, app.getVersion());
       try {
-        fs.writeFileSync(destination, bytes);
+        writeAtomic(destination, bytes);
       } catch (e) {
         throw new Error(`Couldn’t save the backup: ${(e as Error).message}`);
       }
@@ -88,6 +79,8 @@ export function registerBackupCommands(engine: BrowserEngine, profiles: Profiles
       }
       flushAll();
       const restored = await backup.restore(profileDir, a.password, bytes);
+      forgetPublishedState(profileDir);
+      if (afterRestore === restart) freezeDeferred();
       setTimeout(afterRestore, 600).unref();
       return restored;
     },

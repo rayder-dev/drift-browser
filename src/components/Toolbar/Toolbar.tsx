@@ -1,12 +1,11 @@
 import { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject, useEffect, useRef } from "react";
-import { emitTo } from "@tauri-apps/api/event";
+import { emitTo } from "@ipc/event";
 import { ArrowLeft, ArrowRight, Download, House, Puzzle, RotateCw, X } from "lucide-react";
 import { AddressBar, AddressBarHandle } from "../AddressBar/AddressBar";
 import { AdblockIndicator } from "./AdblockIndicator";
 import { MediaButton } from "./MediaButton";
 import { OverflowMenu } from "./OverflowMenu";
 import { PictureInPictureButton } from "./PictureInPictureButton";
-import { SplitViewButton } from "./SplitViewButton";
 import { TranslateButton } from "./TranslateButton";
 import { PluginButton, PluginButtonIcon, buttonsOf } from "./PluginButtons";import { usePluginUi } from "../../lib/usePluginUi";
 import { ToolShelf } from "./ToolShelf";
@@ -22,7 +21,6 @@ import {
 } from "../../lib/toolbarShelf";
 import { ThemeSwitcher } from "../ThemeSwitcher/ThemeSwitcher";
 import { ProfileSwitcher } from "../ProfileSwitcher/ProfileSwitcher";
-import { GridLayout } from "../../lib/splitView";
 import {
   DOWNLOADS_URL,
   PLUGINS_URL,
@@ -30,11 +28,11 @@ import {
   goToHistoryEntry,
   hideOverlay,
   showOverlay,
-} from "../../lib/tauriApi";
+} from "../../lib/ipcApi";
 import { listen } from "../../lib/events";
 import { useOverlayOpen } from "../../lib/overlayState";
 import { OVERLAY_GAP_PX } from "../../lib/overlayGap";
-import { useDownloadActivity } from "../../lib/downloadActivity";
+import { useDownloadDot } from "../../lib/downloadActivity";
 import { useTabSystem } from "../../state/useTabSystem";
 import styles from "./Toolbar.module.css";
 
@@ -42,26 +40,19 @@ import { t } from "../../i18n";
 import { windowLabel } from "../../lib/windowLabel";
 
 const NAV_HISTORY_KIND = "nav-history";
-/** Chrome shows about this many; past it the list stops being quicker
- * than the History page. */
 const NAV_HISTORY_MAX = 15;
 const NAV_HISTORY_ROW = 28;
-/** Padding, the divider and the "Show full history" row. */
 const NAV_HISTORY_CHROME = 16 + 13 + NAV_HISTORY_ROW;
 const LONG_PRESS_MS = 450;
-/** Tools that keep their place when the window is narrow; the others step
- * aside for the address bar. */
 const STAYS_IN_NARROW: readonly ToolId[] = ["downloads", "media", "translate"];
 
 interface ToolbarProps {
   addressInput: string;
   onAddressChange: (value: string) => void;
-  /** The address box lost focus — see `useNavigation`'s `endAddressEdit`. */
   onAddressEditEnd?: () => void;
   onNavigate: (value: string) => void;
   onBack: () => void;
   onForward: () => void;
-  /** Whether the active tab has a page behind / ahead of it. */
   canGoBack?: boolean;
   canGoForward?: boolean;
   onReload: () => void;
@@ -73,14 +64,8 @@ interface ToolbarProps {
   blockedCount: number;
   currentUrl?: string;
   currentTitle?: string;
-  gridLayout: GridLayout;
-  /** Lets App's Ctrl+L / Ctrl+D shortcuts drive the address bar — see
-   * `AddressBarHandle`. */
   addressBarRef?: RefObject<AddressBarHandle | null>;
   activeTabId: string | null;
-  /** "full" is the horizontal layout's one row. The vertical layout renders
-   * the navigation buttons + address bar ("nav") and the remaining buttons
-   * ("actions") as two separate instances inside the sidebar. */
   part?: "full" | "nav" | "actions";
 }
 
@@ -102,44 +87,34 @@ export function Toolbar({
   blockedCount,
   currentUrl,
   currentTitle,
-  gridLayout,
   addressBarRef,
   activeTabId,
   part = "full",
 }: ToolbarProps) {
   const { settings, mediaTabIds, audibleTabIds, tabs } = useTabSystem();
-  // Private tab in front: the profile belongs to the ordinary session and is
-  // left out.
   const incognito = tabs.some((t) => t.id === activeTabId && t.incognito);
-  const downloadActive = useDownloadActivity();
-  // Streams the page has loaded that could be downloaded; the video tool's dot.
+  const downloadDot = useDownloadDot();
   const historyOpen = useOverlayOpen(NAV_HISTORY_KIND);
-  // Set when a long press opened the list, so the click that ends the same
-  // press does not also go back a page.
   const pressOpenedRef = useRef(false);
   const pressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  /** The pages behind (or ahead of) the active tab, in a list under the
-   * button: right-click or hold Back / Forward, as in every browser. */
-  async function openHistory(direction: "back" | "forward", button: HTMLElement) {
-    if (!activeTabId) return;
+  async function openHistory(direction: "back" | "forward", button: HTMLElement): Promise<boolean> {
+    if (!activeTabId) return false;
     if (historyOpen) {
       void hideOverlay();
-      return;
+      return false;
     }
     let history;
     try {
       history = await getNavigationHistory(activeTabId);
     } catch {
-      return;
+      return false;
     }
     const all = history.entries.map((e) => ({ id: e.id, url: e.url, title: e.title }));
     const entries = (direction === "back" ? all.slice(0, history.currentIndex).reverse() : all.slice(history.currentIndex + 1))
-      // An error page put in by the browser itself (error_page.rs) is not
-      // a page anyone went to.
       .filter((e) => !e.url.startsWith("data:"))
       .slice(0, NAV_HISTORY_MAX);
-    if (entries.length === 0) return;
+    if (entries.length === 0) return false;
     const rect = button.getBoundingClientRect();
     void showOverlay(
       NAV_HISTORY_KIND,
@@ -151,6 +126,7 @@ export function Toolbar({
       },
       { tabId: activeTabId, entries },
     );
+    return true;
   }
 
   function cancelPress() {
@@ -180,7 +156,9 @@ export function Toolbar({
     pressTimerRef.current = setTimeout(() => {
       pressTimerRef.current = null;
       pressOpenedRef.current = true;
-      void openHistory(direction, button);
+      void openHistory(direction, button).then((shown) => {
+        if (!shown) pressOpenedRef.current = false;
+      });
     }, LONG_PRESS_MS);
   }
 
@@ -188,11 +166,7 @@ export function Toolbar({
     if (pressTimerRef.current) clearTimeout(pressTimerRef.current);
   }, []);
 
-  // A pick from the list (NavHistoryPanel), sent back here because the
-  // panel runs in the overlay webview.
   useEffect(() => {
-    // The sidebar's "actions" instance has no Back/Forward buttons; a second
-    // listener there would make every pick navigate twice.
     if (part === "actions") return;
     const unlisten = listen<{ tabId: string; entryId: number }>("nav-history-go", (e) => {
       void goToHistoryEntry(e.payload.tabId, e.payload.entryId).catch(() => {});
@@ -202,7 +176,6 @@ export function Toolbar({
     };
   }, [part]);
 
-  // Closed by a click anywhere else in the chrome, as the other menus are.
   useEffect(() => {
     if (!historyOpen) return;
     const close = () => void hideOverlay();
@@ -247,8 +220,6 @@ export function Toolbar({
             <RotateCw size={15} strokeWidth={2.25} />
           </button>
         )}
-        {/* `Settings::show_home_button` — plenty of people navigate only
-            from tabs and the address bar and never want this. */}
         {settings.showHomeButton && (
           <button className={styles.navButton} onClick={onHome} title={t("Home")}>
             <House size={15} strokeWidth={2.25} />
@@ -270,22 +241,15 @@ export function Toolbar({
     />
   );
 
-  // The movable tools (see lib/toolbarShelf.ts): on the horizontal toolbar they
-  // live behind a chevron unless the person has dragged them out. The
-  // sidebar's compact strip has no room for a panel and keeps them all in view.
-
-  // Downloads was reachable only through the "More" menu — the button also
-  // carries the in-progress dot, which is the part that matters while
-  // something is actually downloading.
   const downloadsButton = (
     <button
       className={styles.navButton}
-      title={downloadActive ? t("Downloads (in progress)") : t("Downloads")}
+      title={downloadDot === "busy" ? t("Downloads (in progress)") : downloadDot === "error" ? t("Downloads (a download failed)") : t("Downloads")}
       onClick={() => void emitTo(windowLabel(), "open-new-tab", { url: DOWNLOADS_URL })}
     >
       <span className={styles.buttonIcon}>
         <Download size={15} strokeWidth={2.25} />
-        {downloadActive && <span className={styles.activityDot} />}
+        {downloadDot !== "none" && <span className={`${styles.activityDot} ${downloadDot === "busy" ? styles.activityBusy : ""} ${downloadDot === "error" ? styles.activityError : ""}`} />}
       </span>
     </button>
   );
@@ -308,8 +272,6 @@ export function Toolbar({
         : true;
   const available = TOOL_IDS.filter(toolAvailable);
   const pinnedAvailable = available.filter((id) => pinnedTools.includes(id));
-  // Buttons plugins put on the toolbar move like the tools above. Not offered
-  // from a private tab: what a plugin is given, it may write to disk.
   const shelvedPluginTools = useShelvedPluginTools();
   const pluginTools = incognito
     ? []
@@ -334,8 +296,6 @@ export function Toolbar({
         return extensionsButton;
       case "translate":
         return <TranslateButton activeTabId={activeTabId} currentUrl={currentUrl} />;
-      case "split":
-        return <SplitViewButton layout={gridLayout} />;
       case "pip":
         return <PictureInPictureButton activeTabId={activeTabId} />;
       case "media":
@@ -355,17 +315,10 @@ export function Toolbar({
           {Math.round(zoom * 100)}%
         </button>
       )}
-      {/* In the sidebar's grid the counter gets a row of its own, so a growing
-          number never pushes the buttons around it onto another line. */}
       <div className={part === "actions" ? styles.sideRow : styles.inline}>
         <AdblockIndicator count={blockedCount} tabId={activeTabId} />
       </div>
 
-      {/* The tools kept on the toolbar by the person; the rest are behind the
-          chevron. Shortcuts, not the only way to these actions — in a narrow
-          window most of them step aside so the address bar keeps room to show
-          an address (see `.optional` in Toolbar.module.css). The sidebar's
-          strip is not squeezed by an address bar, so it keeps them all. */}
       {pinnedAvailable.map((id) => (
         <span
           key={id}
@@ -391,17 +344,12 @@ export function Toolbar({
           return tool ? <PluginButtonIcon pluginId={tool.pluginId} icon={tool.button.icon} /> : null;
         }}
         direction={part === "actions" ? "right" : "down"}
-        active={
-          (shelfItems.includes("media") && audibleTabIds.size > 0) ||
-          (shelfItems.includes("split") && gridLayout !== "1x1")
-        }
+        active={shelfItems.includes("media") && audibleTabIds.size > 0}
       />
 
       <OverflowMenu />
 
-      <div className={part === "actions" ? styles.sideRowWide : styles.inline}>
-        <ThemeSwitcher />
-      </div>
+      <ThemeSwitcher />
 
       {!incognito && (
         <div className={part === "actions" ? styles.sideCell : styles.inline}>
@@ -411,9 +359,6 @@ export function Toolbar({
     </>
   );
 
-  // Vertical-tab mode: the sidebar hosts the toolbar in two pieces, the
-  // navigation buttons with the address bar under them at the top, and every
-  // other button in a compact strip at the bottom.
   if (part === "nav") {
     return (
       <div className={styles.sideNav}>

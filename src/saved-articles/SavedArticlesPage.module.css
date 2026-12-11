@@ -126,10 +126,6 @@
   text-overflow: ellipsis;
 }
 
-/* Context around a match found in the article's own text. Wraps to two
-   lines rather than being clipped to one like .rowMeta above: a snippet
-   truncated at the row's width usually cuts off before reaching the word
-   that was searched for, which defeats the purpose of showing it. */
 .rowSnippet {
   margin-top: 3px;
   font-size: 11px;

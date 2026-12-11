@@ -15,8 +15,6 @@ import {
 import { Check as CheckIcon, Search, type LucideIcon } from "lucide-react";
 import s from "./DevTools.module.css";
 
-/** The panel's root element: menus and popups are kept inside it, since
- * anything drawn past its edge would be under the page's own surface. */
 export const PanelContext = createContext<{ root: HTMLElement | null }>({ root: null });
 
 export function cx(...classes: (string | false | null | undefined)[]): string {
@@ -41,7 +39,6 @@ export function ToolButton({
   onClick: () => void;
   active?: boolean;
   disabled?: boolean;
-  /** `record` paints an active button red, like Chrome's record dot. */
   tone?: "record";
   label?: string;
 }) {
@@ -156,8 +153,6 @@ function loadSize(key: string, fallback: number): number {
   }
 }
 
-/** Two panes with a draggable divider. `size` is the second pane's — the
- * sidebar's — width (or height, stacked), remembered under `id`. */
 export function Split({
   id,
   vertical,
@@ -169,19 +164,20 @@ export function Split({
   sideFirst,
 }: {
   id: string;
-  /** Stacked top and bottom rather than side by side. */
   vertical?: boolean;
   initial: number;
   min?: number;
   first: ReactNode;
   second: ReactNode;
   hideSecond?: boolean;
-  /** The side pane goes left of (or above) the main one. */
   sideFirst?: boolean;
 }) {
   const key = `${id}.${vertical ? "v" : "h"}`;
   const [size, setSize] = useState(() => loadSize(key, initial));
   const box = useRef<HTMLDivElement | null>(null);
+
+  const activeDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => activeDrag.current?.(), []);
 
   function startDrag(e: ReactMouseEvent) {
     e.preventDefault();
@@ -189,6 +185,10 @@ export function Split({
     if (!rect) return;
     let latest = size;
     const move = (ev: MouseEvent) => {
+      if (ev.buttons === 0) {
+        up();
+        return;
+      }
       const total = vertical ? rect.height : rect.width;
       const offset = sideFirst
         ? vertical
@@ -203,14 +203,18 @@ export function Split({
     const up = () => {
       window.removeEventListener("mousemove", move);
       window.removeEventListener("mouseup", up);
+      window.removeEventListener("blur", up);
+      activeDrag.current = null;
       try {
         localStorage.setItem(`drift.devtools.split.${key}`, String(latest));
       } catch {
-        /* not remembered, then */
+        void 0;
       }
     };
+    activeDrag.current = up;
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
+    window.addEventListener("blur", up);
   }
 
   return (
@@ -266,8 +270,6 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className={s.empty}>{children}</div>;
 }
 
-// ---- context menus ----------------------------------------------------------
-
 export interface MenuItem {
   label?: string;
   onClick?: () => void;
@@ -276,8 +278,6 @@ export interface MenuItem {
   separator?: boolean;
 }
 
-/** A context menu kept inside the panel. Returns the opener and the element
- * to render. */
 export function useMenu(): [(e: { clientX: number; clientY: number; preventDefault?: () => void }, items: MenuItem[]) => void, ReactNode] {
   const { root } = useContext(PanelContext);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -350,8 +350,6 @@ export function useMenu(): [(e: { clientX: number; clientY: number; preventDefau
   return [open, element];
 }
 
-// ---- inline editing ---------------------------------------------------------
-
 export function InlineInput({
   initial,
   onCommit,
@@ -419,9 +417,6 @@ export function InlineInput({
   );
 }
 
-// ---- long lists --------------------------------------------------------------
-
-/** Follows an element's size. */
 export function useSize(ref: React.RefObject<HTMLElement | null>): { width: number; height: number } {
   const [size, setSize] = useState({ width: 0, height: 0 });
   useLayoutEffect(() => {
@@ -436,8 +431,6 @@ export function useSize(ref: React.RefObject<HTMLElement | null>): { width: numb
   return size;
 }
 
-/** Renders only the rows in view — the DOM tree of a big page or a busy
- * network log runs to tens of thousands of rows. */
 export function VirtualList({
   count,
   rowHeight,
@@ -455,7 +448,6 @@ export function VirtualList({
   rowHeight: number;
   render: (index: number, style: CSSProperties) => ReactNode;
   className?: string;
-  /** A row to bring into view whenever this changes. */
   scrollTo?: { index: number; seq: number } | null;
   stickToBottom?: boolean;
   onKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void;
@@ -512,7 +504,6 @@ export function VirtualList({
 export interface Column<T> {
   id: string;
   label: string;
-  /** A CSS grid track: `1fr`, `80px`, `minmax(…)`. */
   width: string;
   render: (row: T) => ReactNode;
   sort?: (a: T, b: T) => number;
@@ -520,7 +511,6 @@ export interface Column<T> {
   title?: (row: T) => string;
 }
 
-/** A sortable table with a fixed header and virtualized rows. */
 export function DataGrid<T>({
   columns,
   rows,

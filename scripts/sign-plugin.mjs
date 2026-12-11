@@ -1,24 +1,4 @@
 #!/usr/bin/env node
-// Signs a Drift extension release, so the browser installs only what its
-// author signed -- not whatever sits in a GitHub repository at the moment.
-//
-//   node scripts/sign-plugin.mjs keygen [key.pem]    make a signing key (once)
-//   node scripts/sign-plugin.mjs public [key.pem]    print its public half
-//   node scripts/sign-plugin.mjs sign <dir> [--key key.pem] [--from-disk]
-//
-// The private key stays with its owner: never in a repository, never on
-// GitHub. Drift carries only the public half (src-tauri/src/plugins/signing.rs)
-// and refuses a release whose files do not match a signature made with it.
-//
-// `sign` writes drift-signature.json at the root of the extension: the SHA-256
-// of every file at the root, and an Ed25519 signature over those hashes plus the
-// extension's id and version. The hashes are of what is committed (HEAD), which
-// is what GitHub packs into a release, so commit first, sign, then commit the
-// signature file and tag. `--from-disk` hashes the files as they lie in the
-// folder instead (for trying it out, and the tests).
-//
-// The text that is signed must be built exactly as `signing::message` in Rust
-// builds it; the Rust tests run this script to keep the two in step.
 
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -29,8 +9,6 @@ import { dirname, join } from "node:path";
 const SIGNATURE_FILE = "drift-signature.json";
 const PREFIX = "drift-plugin-signature-v1";
 const DEFAULT_KEY = join(homedir(), ".drift-signing", "private-key.pem");
-// What a file at the root of an extension may be called. Narrower than what the
-// browser accepts, so nothing signed here can be skipped when installing.
 const PLAIN_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 
 function die(message) {
@@ -54,7 +32,6 @@ function sha256(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-/** Name -> bytes, for each file at the root of `dir` that a release holds. */
 function rootFiles(dir, fromDisk) {
   const files = new Map();
   if (fromDisk) {
@@ -62,11 +39,11 @@ function rootFiles(dir, fromDisk) {
       if (statSync(join(dir, name)).isFile()) files.set(name, readFileSync(join(dir, name)));
     }
   } else {
-    const git = (...args) => execFileSync("git", ["-C", dir, ...args], { stdio: ["ignore", "pipe", "pipe"] });
+    const git = (...args) => execFileSync("git", ["-C", dir, ...args], { stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 30 });
     const dirty = git("status", "--porcelain", "--untracked-files=no").toString().trim();
     if (dirty) die(`There are uncommitted changes. Commit them first, the release is what is committed:\n${dirty}`);
     for (const name of git("ls-files", "-z").toString().split("\0")) {
-      if (name && !name.includes("/")) files.set(name, git("show", `HEAD:${name}`));
+      if (name && !name.includes("/")) files.set(name, git("show", `HEAD:./${name}`));
     }
   }
   files.delete(SIGNATURE_FILE);

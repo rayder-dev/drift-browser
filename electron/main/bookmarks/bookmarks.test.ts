@@ -58,6 +58,33 @@ describe("BookmarksStore", () => {
     s.removeByUrls(["https://a.test/", "https://b.test/"]);
     expect(s.list()).toEqual([]);
   });
+  it("hiding by record leaves a copy of the same address in another folder as it was", () => {
+    const s = new BookmarksStore(dir);
+    s.add("https://same.example/", "Ordinary");
+    s.setHidden(["https://same.example/"], true);
+    s.add("https://same.example/", "Copy", false);
+    const [hidden, ordinary] = [s.list().find((b) => b.hidden)!, s.list().find((b) => !b.hidden)!];
+    s.setFolder(["https://same.example/"], "public", false);
+    s.setHiddenIf((b) => b.id === hidden.id, false);
+    s.setHiddenIf((b) => b.folderId === "private", true);
+    expect(s.list().find((b) => b.id === ordinary.id)?.hidden).toBe(false);
+    s.setHiddenIf((b) => b.id === ordinary.id, true);
+    expect(s.list().find((b) => b.id === hidden.id)?.hidden).toBe(false);
+  });
+  it("with the lock shut, a hidden bookmark of the address neither blocks an ordinary one nor goes with it", () => {
+    const s = new BookmarksStore(dir);
+    s.add("https://secret.example/", "Secret");
+    s.setHidden(["https://secret.example/"], true);
+    s.add("https://secret.example/", "Again", false);
+    expect(s.list().map((b) => b.hidden).sort()).toEqual([false, true]);
+    s.add("https://secret.example/", "Third");
+    expect(s.list()).toHaveLength(2);
+    s.setFolder(["https://secret.example/"], "f1", false);
+    expect(s.list().find((b) => b.hidden)?.folderId).toBeNull();
+    s.removeByUrls(["https://secret.example/"], false);
+    expect(s.list()).toEqual([expect.objectContaining({ hidden: true, title: "Secret" })]);
+  });
+
   it("a blank rename changes nothing", () => {
     const s = new BookmarksStore(dir);
     s.add("https://a.test/", "A");
@@ -126,6 +153,32 @@ describe("HiddenLock", () => {
     next.lock();
     expect(next.isOpen()).toBe(false);
   });
+  it("a damaged lock file keeps the lock shut instead of opening it", async () => {
+    fs.writeFileSync(path.join(dir, "hidden_lock.json"), '{"salt": "ab', "utf8");
+    const l = new HiddenLock(dir);
+    expect(l.isSet()).toBe(true);
+    expect(l.isOpen()).toBe(false);
+    expect(await l.unlock("anything")).toBe(false);
+    await expect(l.setPassword(undefined, "new")).rejects.toThrow(/damaged/);
+    l.forget();
+    expect(l.isSet()).toBe(false);
+    expect(l.isOpen()).toBe(true);
+  });
+  it("a damaged lock file stays shut on the next start too, not only the first", () => {
+    const file = path.join(dir, "hidden_lock.json");
+    fs.writeFileSync(file, '{"salt": "ab', "utf8");
+    expect(new HiddenLock(dir).isOpen()).toBe(false);
+    const again = new HiddenLock(dir);
+    expect(again.isSet()).toBe(true);
+    expect(again.isOpen()).toBe(false);
+    expect(fs.existsSync(file)).toBe(true);
+  });
+  it("a lock file that says no password is still just open", () => {
+    fs.writeFileSync(path.join(dir, "hidden_lock.json"), JSON.stringify({ salt: null, hash: null, kdf: "sha256-iter" }), "utf8");
+    const l = new HiddenLock(dir);
+    expect(l.isSet()).toBe(false);
+    expect(l.isOpen()).toBe(true);
+  });
   it("changing or removing the password needs the current one", async () => {
     const l = new HiddenLock(dir);
     await l.setPassword(undefined, "one");
@@ -144,7 +197,7 @@ describe("HiddenLock", () => {
     expect(await l.unlock("legacy-pw")).toBe(true);
     expect(JSON.parse(fs.readFileSync(path.join(dir, "hidden_lock.json"), "utf8")).kdf).toBe("argon2id");
     expect(await new HiddenLock(dir).unlock("legacy-pw")).toBe(true);
-  });
+  }, 30_000);
   it("forget drops the password and leaves it open", async () => {
     const l = new HiddenLock(dir);
     await l.setPassword(undefined, "x");

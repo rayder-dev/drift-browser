@@ -6,22 +6,11 @@ import {
   pluginPageInfo,
   pluginPageSend,
   pluginPageStorageGet,
-} from "../lib/tauriApi";
+} from "../lib/ipcApi";
 import { getUiLanguage, t } from "../i18n";
+import { localizedTitle } from "../lib/usePluginUi";
 import { answerCall, parseFrameMessage, ShellApi, THEME_VARS } from "./protocol";
 import styles from "./PluginPage.module.css";
-
-// One plugin's page, in a sandboxed frame.
-//
-// A plugin is third-party code, so it does not run here. This shell, which is
-// the browser's own code, frames the plugin's file in a sandboxed iframe
-// (opaque origin, no Tauri) and passes it just two things: reading its own
-// storage and messaging its background page. See protocol.ts for how what the
-// frame says is checked, and src-tauri/src/plugins/page.rs for how its files
-// are served.
-//
-// Which plugin this is comes from the caller (the tab's own address, or the
-// panel the window opened) and is confirmed by Rust -- never from the frame.
 
 const SHELL_API: ShellApi = {
   storageGet: (key) => pluginPageStorageGet(key),
@@ -30,7 +19,6 @@ const SHELL_API: ShellApi = {
 
 interface PluginFrameProps {
   pluginId: string;
-  /** Changes whenever the theme does, so the page is sent the new colours. */
   themeKey: string;
 }
 
@@ -42,16 +30,52 @@ export function PluginFrame({ pluginId, themeKey }: PluginFrameProps) {
   useEffect(() => {
     pluginPageInfo()
       .then((answer) => {
-        // Rust names the plugin; one that is not the plugin asked for is not shown.
         if (answer.id === pluginId) setInfo(answer);
         else setFailed(true);
       })
       .catch(() => setFailed(true));
   }, [pluginId]);
 
+  useEffect(() => {
+    if (!info || window.top !== window) return;
+    document.title = localizedTitle(info.name, info.names ?? {});
+    if (!info.icon) return;
+    const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]') ?? document.head.appendChild(Object.assign(document.createElement("link"), { rel: "icon" }));
+    const url = `drift-plugin://app/${encodeURIComponent(info.id)}/${encodeURIComponent(info.icon)}`;
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      if (cancelled) return;
+      const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+      const canvas = document.createElement("canvas");
+      canvas.width = 64;
+      canvas.height = 64;
+      const ctx = canvas.getContext("2d");
+      if (!ctx || !accent) return;
+      ctx.drawImage(img, 0, 0, 64, 64);
+      ctx.globalCompositeOperation = "source-in";
+      ctx.fillStyle = accent;
+      ctx.fillRect(0, 0, 64, 64);
+      try {
+        link.href = canvas.toDataURL("image/png");
+      } catch {
+        link.href = url;
+      }
+    };
+    img.onerror = () => {
+      if (!cancelled) link.href = url;
+    };
+    const frame = requestAnimationFrame(() => {
+      img.src = url;
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+    };
+  }, [info, themeKey]);
+
   function post(message: unknown) {
-    // "*": the frame has an opaque origin, which cannot be named as a target.
-    // `contentWindow` is the only recipient.
     frameRef.current?.contentWindow?.postMessage(message, "*");
   }
 
@@ -68,8 +92,6 @@ export function PluginFrame({ pluginId, themeKey }: PluginFrameProps) {
     });
   }
 
-  // Held in a ref so the one `message` listener below always calls the
-  // current `sendInit`.
   const sendInitRef = useRef(sendInit);
   useEffect(() => {
     sendInitRef.current = sendInit;
@@ -96,13 +118,11 @@ export function PluginFrame({ pluginId, themeKey }: PluginFrameProps) {
     return () => window.removeEventListener("message", onMessage);
   }, [pluginId]);
 
-  // The theme is chosen elsewhere in the browser; the page follows it.
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => sendInitRef.current());
     return () => window.cancelAnimationFrame(frame);
   }, [themeKey]);
 
-  // The background page wrote something: tell the page to read again.
   useEffect(() => {
     const unlisten = listen<{ pluginId: string; key: string }>("plugin-storage-changed", (event) => {
       if (event.payload.pluginId !== pluginId) return;

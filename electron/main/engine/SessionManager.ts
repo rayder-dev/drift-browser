@@ -5,12 +5,6 @@ export type SessionKey = { kind: "regular" } | { kind: "profile"; id: string } |
 
 type Initialiser = (ses: Session, key: SessionKey) => void;
 
-/**
- * Decides which Electron session a tab lives in and runs every registered
- * initialiser exactly once on each new session. Features (request filtering,
- * downloads, permissions, preload scripts, extensions) hook in here and never
- * touch `session.*` on their own, so a later extension layer is one more initialiser.
- */
 export class SessionManager {
   private readonly sessions = new Map<string, Session>();
   private readonly initialisers: Initialiser[] = [];
@@ -20,7 +14,6 @@ export class SessionManager {
     for (const [name, ses] of this.sessions) fn(ses, this.keyOf(name));
   }
 
-  /** Key of a private session that has not been used yet. */
   newPrivateKey(): SessionKey {
     return { kind: "private", id: randomUUID() };
   }
@@ -31,20 +24,29 @@ export class SessionManager {
     if (!ses) {
       ses = session.fromPartition(name);
       this.sessions.set(name, ses);
-      for (const fn of this.initialisers) fn(ses, key);
+      try {
+        for (const fn of this.initialisers) fn(ses, key);
+      } catch (e) {
+        this.sessions.delete(name);
+        throw e;
+      }
     }
     return ses;
   }
 
-  /** Drops a private session's data once its window is gone. */
   async dispose(key: SessionKey): Promise<void> {
     if (key.kind !== "private") return;
     const name = this.partitionOf(key);
     const ses = this.sessions.get(name);
     if (!ses) return;
-    await ses.clearStorageData();
-    await ses.clearCache();
     this.sessions.delete(name);
+    for (const clear of [() => ses.clearStorageData(), () => ses.clearCache(), () => ses.clearAuthCache(), () => ses.clearHostResolverCache()]) {
+      try {
+        await clear();
+      } catch (e) {
+        console.warn("could not clear part of a private session:", e);
+      }
+    }
   }
 
   partitionOf(key: SessionKey): string {

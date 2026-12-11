@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Camera, Bell, MapPin, Mic, Volume2 } from "lucide-react";
-import { hideOverlay, respondToPermission, PermissionKind } from "../../lib/tauriApi";
-import { t } from "../../i18n";
+import { Camera, Bell, Cpu, MapPin, Mic, Volume2 } from "lucide-react";
+import { hideOverlay, respondToPermission, PermissionKind } from "../../lib/ipcApi";
+import { N_, t } from "../../i18n";
 
 export interface PermissionPromptPayload {
   requestId: string;
@@ -15,24 +15,24 @@ const ICONS: Record<PermissionKind, typeof Camera> = {
   geolocation: MapPin,
   notifications: Bell,
   cookies: Bell,
-  // Never actually prompted for — autoplay is decided by a setting and a
-  // per-site override, not by a page asking. Present because the map is
-  // exhaustive over PermissionKind.
   autoplay: Volume2,
+  webgpu: Cpu,
 };
 
 const LABELS: Record<PermissionKind, string> = {
-  camera: "use your camera",
-  microphone: "use your microphone",
-  geolocation: "know your location",
-  notifications: "show notifications",
-  cookies: "use cookies",
-  autoplay: "play sound automatically",
+  camera: N_("use your camera"),
+  microphone: N_("use your microphone"),
+  geolocation: N_("know your location"),
+  notifications: N_("show notifications"),
+  cookies: N_("use cookies"),
+  autoplay: N_("play sound automatically"),
+  webgpu: N_("use the graphics card (WebGPU)"),
 };
 
 export function PermissionPromptPanel({ payload }: { payload: PermissionPromptPayload }) {
   const [remember, setRemember] = useState(true);
-  const Icon = ICONS[payload.kind];
+  const Icon = ICONS[payload.kind] ?? Bell;
+  const what = LABELS[payload.kind] ? t(LABELS[payload.kind]) : String(payload.kind);
 
   function respond(allow: boolean) {
     void respondToPermission(payload.requestId, allow, remember);
@@ -59,7 +59,7 @@ export function PermissionPromptPanel({ payload }: { payload: PermissionPromptPa
       <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
         <Icon size={16} strokeWidth={2.25} style={{ flexShrink: 0, marginTop: 1 }} />
         <div>
-          <strong>{payload.origin}</strong>{" "}{t("wants to")}{" "}{LABELS[payload.kind]}.
+          <strong>{payload.origin}</strong>{" "}{t("wants to")}{" "}{what}.
         </div>
       </div>
       <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, opacity: 0.8 }}>

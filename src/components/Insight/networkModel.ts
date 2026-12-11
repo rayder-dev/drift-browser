@@ -10,8 +10,6 @@ export interface WsFrame {
 }
 
 export interface NetRequest {
-  /** Unique per row: a redirect keeps the protocol's `requestId` for the
-   * new hop, so the hop it replaced is filed under a suffixed key. */
   key: string;
   requestId: string;
   url: string;
@@ -22,9 +20,7 @@ export interface NetRequest {
   requestHeaders: Record<string, string>;
   postData?: string;
   hasPostData?: boolean;
-  /** Protocol timestamp (seconds, monotonic) of the request's start. */
   startTime: number;
-  /** Wall clock (seconds since the epoch) of the start. */
   wallTime: number;
   priority?: string;
   status?: number;
@@ -37,9 +33,7 @@ export interface NetRequest {
   timing?: Payload;
   responseTime?: number;
   endTime?: number;
-  /** Bytes over the wire. */
   transferSize: number;
-  /** Bytes after decoding. */
   resourceSize: number;
   fromCache?: "disk" | "memory" | "service worker" | "prefetch";
   finished: boolean;
@@ -47,7 +41,6 @@ export interface NetRequest {
   canceled?: boolean;
   errorText?: string;
   blockedReason?: string;
-  /** Stopped by the browser's own ad blocker. */
   blockedByDrift?: boolean;
   requestCookies?: { cookie: Payload; blockedReasons: string[] }[];
   responseCookies?: { cookie?: Payload; cookieLine?: string; blockedReasons: string[] }[];
@@ -55,7 +48,6 @@ export interface NetRequest {
   redirectedTo?: string;
 }
 
-/** Filter chips, as in Chrome's Network panel. */
 export const TYPE_GROUPS: { id: string; label: string; types: string[] }[] = [
   { id: "fetch", label: N_("Fetch/XHR"), types: ["XHR", "Fetch", "Preflight"] },
   { id: "doc", label: N_("Doc"), types: ["Document"] },
@@ -78,7 +70,6 @@ export function typeGroupOf(request: NetRequest): string {
   return "other";
 }
 
-/** Throttling presets: Chrome's own numbers, in bytes per second. */
 export const THROTTLING = [
   { id: "none", label: N_("No throttling"), offline: false, latency: 0, down: -1, up: -1 },
   { id: "fast4g", label: N_("Fast 4G"), offline: false, latency: 165, down: 1012500, up: 168750 },
@@ -89,13 +80,15 @@ export const THROTTLING = [
 
 const MAX_REQUESTS = 5000;
 
+const MAX_FRAME_CHARS = 128 * 1024;
+const clipFrame = (data: string): string => (typeof data === "string" && data.length > MAX_FRAME_CHARS ? `${data.slice(0, MAX_FRAME_CHARS)}… (cut, ${data.length} characters in all)` : data);
+
 export class NetworkModel {
   readonly changed = new Signal();
   requests: NetRequest[] = [];
   byId = new Map<string, NetRequest>();
   recording = true;
   preserveLog = false;
-  /** Page lifecycle marks, on the same clock as `startTime`. */
   domContentLoaded?: number;
   load?: number;
   mainFrameId?: string;
@@ -176,7 +169,7 @@ export class NetworkModel {
       const r = this.byId.get(p.requestId);
       if (!r) return;
       if (!r.wsFrames) r.wsFrames = [];
-      r.wsFrames.push({ sent, opcode: p.response.opcode, data: p.response.payloadData, time: p.timestamp });
+      r.wsFrames.push({ sent, opcode: p.response.opcode, data: clipFrame(p.response.payloadData), time: p.timestamp });
       if (r.wsFrames.length > 2000) r.wsFrames.shift();
     };
     on("Network.webSocketFrameSent", frame(true));
@@ -192,7 +185,8 @@ export class NetworkModel {
       if (!r) return;
       if (!r.wsFrames) r.wsFrames = [];
       const name = p.eventName && p.eventName !== "message" ? p.eventName + ": " : "";
-      r.wsFrames.push({ sent: false, opcode: 1, data: name + p.data, time: p.timestamp });
+      r.wsFrames.push({ sent: false, opcode: 1, data: clipFrame(name + p.data), time: p.timestamp });
+      if (r.wsFrames.length > 2000) r.wsFrames.shift();
     });
     on("Page.domContentEventFired", (p) => {
       this.domContentLoaded = p.timestamp;
@@ -299,7 +293,6 @@ export class NetworkModel {
 
   private applyExtra(r: NetRequest, extra: Payload) {
     if (extra.associatedCookies) {
-      // The raw request headers: what actually went out, cookies included.
       r.requestHeaders = { ...r.requestHeaders, ...extra.headers };
       r.requestCookies = extra.associatedCookies;
     } else {

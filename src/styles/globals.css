@@ -20,8 +20,6 @@ body,
 #root {
   border-radius: var(--radius-window);
   overflow: hidden;
-  /* The chrome webview itself stays transparent so the native content
-     webview underneath shows through wherever this UI doesn't paint. */
   background: transparent;
 }
 
@@ -38,8 +36,6 @@ input:focus-visible,
 }
 
 
-/* A link, text or file held over a tab, the tab strip or the address bar
-   (hooks/useChromeDrop.ts): where it will open if let go. */
 [data-drop-hover] {
   outline: 2px solid var(--accent);
   outline-offset: -2px;

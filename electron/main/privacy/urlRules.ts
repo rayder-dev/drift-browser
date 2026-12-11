@@ -1,10 +1,5 @@
 import { getDomain } from "tldts";
 
-// Pure rules for the privacy features, ported from src-tauri/src/privacy.rs, user_agent.rs and
-// url_policy.rs. Kept apart from the engine so each can be tested on its own.
-
-// ---- tracking parameters --------------------------------------------------------------------
-
 const TRACKING_PARAMS = new Set([
   "fbclid", "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "msclkid", "yclid", "ysclid", "twclid",
   "ttclid", "li_fat_id", "igshid", "igsh", "mc_eid", "mc_cid", "_hsenc", "_hsmi", "mkt_tok",
@@ -16,11 +11,6 @@ const isTrackingParam = (key: string) => {
   return k.startsWith("utm_") || TRACKING_PARAMS.has(k);
 };
 
-/**
- * `url` without its tracking parameters, or null when it has none (or is not an ordinary web
- * address). The rest of the query keeps its order and exact spelling: it is cut apart on `&` and
- * put back, never re-encoded.
- */
 export function stripTrackingParams(url: string): string | null {
   let parsed: URL;
   try {
@@ -44,9 +34,6 @@ export function stripTrackingParams(url: string): string | null {
   return parsed.toString();
 }
 
-// ---- sites ----------------------------------------------------------------------------------
-
-/** Hosts that serve "are you human" challenges: their requests are left whole or the challenge comes back blank. */
 const HUMAN_CHECK_HOSTS = [
   "awswaf.com", "hcaptcha.com", "recaptcha.net", "challenges.cloudflare.com", "arkoselabs.com", "funcaptcha.com",
   "geetest.com", "captcha-delivery.com", "perimeterx.net", "px-cloud.net", "px-cdn.net",
@@ -57,15 +44,13 @@ export function isHumanCheckHost(host: string): boolean {
   return HUMAN_CHECK_HOSTS.some((e) => h === e || h.endsWith(`.${e}`));
 }
 
-/** Two hosts of one registrable domain (`www.imdb.com`, `images.imdb.com`) are one site. */
 export function sameSiteHosts(a: string, b: string): boolean {
   if (a === b) return true;
-  const da = getDomain(a);
-  const db = getDomain(b);
+  const da = getDomain(a, { allowPrivateDomains: true });
+  const db = getDomain(b, { allowPrivateDomains: true });
   return da !== null && db !== null && da === db;
 }
 
-/** The scheme, host and port of an address, or null. */
 export function originOfUrl(url: string): string | null {
   try {
     const u = new URL(url);
@@ -75,9 +60,6 @@ export function originOfUrl(url: string): string | null {
   }
 }
 
-// ---- user agent and client hints --------------------------------------------------------------
-
-/** `Drift/<version>` appended to the user agent, in the place of the engine's own app tokens. */
 export function debrandUserAgent(ua: string, version: string, appName?: string): string {
   const parts = ua
     .split(/\s+/)
@@ -87,7 +69,6 @@ export function debrandUserAgent(ua: string, version: string, appName?: string):
   return parts.join(" ");
 }
 
-/** A `Sec-CH-UA` list with Edge taken out and Drift put in. */
 export function debrandClientHint(value: string, majorVersion: string): string {
   const entries = value
     .split(",")
@@ -98,7 +79,6 @@ export function debrandClientHint(value: string, majorVersion: string): string {
   return entries.join(", ");
 }
 
-/** The user agent a site asked to be given instead (`example.com` also covers `www.example.com` and subdomains). */
 export function siteUserAgent(rules: Record<string, string>, url: string): string | null {
   const entries = Object.entries(rules);
   if (entries.length === 0) return null;

@@ -1,7 +1,3 @@
-/* The dim/positioning layer now lives in ModalShell.module.css — this
-   panel is rendered as its child, so the former `.overlay` rule here (a
-   fixed, z-index:2000 backdrop) is gone. Stacking order between modals is
-   set explicitly via MODAL_LAYER instead of duplicated z-index literals. */
 .panel {
   width: min(560px, 90vw);
   max-height: 60vh;

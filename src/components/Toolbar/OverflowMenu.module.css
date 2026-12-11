@@ -37,6 +37,15 @@
   animation: downloadPulse 1.2s ease-in-out infinite;
 }
 
+.downloadDot.downloadDotDone {
+  animation: none;
+}
+
+.downloadDot.downloadDotError {
+  animation: none;
+  background: var(--status-red, #e5484d);
+}
+
 @keyframes downloadPulse {
   0%,
   100% {
@@ -64,10 +73,6 @@
   z-index: 20;
 }
 
-/* The tab menu while a group is being chosen or made: the group block carries
-   the eye, the rest of the menu steps back a little. Dimmed rather than
-   disabled – anything in it still works, it just stops competing. Only the
-   tab context menu sets `data-focus`, so no other menu is affected. */
 .menu > * {
   transition: opacity var(--duration-base) var(--ease-out);
 }
@@ -84,7 +89,6 @@
   border-radius: 8px;
   background: var(--accent-soft);
   box-shadow: 0 0 0 1px var(--accent-line);
-  /* Arrives with the picker rather than snapping in. */
   animation: focusGroupIn var(--duration-base) var(--ease-out) backwards;
 }
 
@@ -136,16 +140,9 @@
   text-align: left;
   width: 100%;
   min-width: 0;
-  /* One line per item: the overlay widens to the longest label instead
-     (see GrowToFit in overlay/OverlayApp.tsx), rather than the label
-     wrapping and pushing the last items out of a window sized for English. */
   white-space: nowrap;
 }
 
-/* Icons keep their size. As flex items they could shrink, and the longest
-   Russian labels ("Открыть во вкладке инкогнито") squeezed theirs to
-   nothing -- which also meant nothing overflowed, so GrowToFit never
-   widened the menu to make room. */
 .item > svg,
 .item > .itemIcon {
   flex-shrink: 0;
@@ -161,8 +158,6 @@
   grid-column: 1 / -1;
 }
 
-/* A window too short for the usual spacing (OverflowMenu.tsx decides): the
-   rows and rules close up so the whole menu still fits with its margins. */
 .menu[data-compact] .item {
   padding-top: 4px;
   padding-bottom: 4px;

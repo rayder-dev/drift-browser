@@ -1,39 +1,50 @@
-import type { OnBeforeRequestListenerDetails, OnBeforeSendHeadersListenerDetails, Session, WebContents } from "electron";
+import type { OnBeforeRequestListenerDetails, OnBeforeSendHeadersListenerDetails, OnHeadersReceivedListenerDetails, Session, WebContents } from "electron";
 
-/** What a handler is told about a request: the request itself and where it comes from. */
 export interface RequestContext {
   url: string;
   method: string;
-  /** "mainFrame", "subFrame", "script", "image", "xhr", "media"… as the engine names them. */
   resourceType: string;
-  /** The page the request belongs to: the address of the tab's top document ("" for a worker with none). */
   documentUrl: string;
   isMainFrame: boolean;
   isSubFrame: boolean;
-  /** The tab's page, when the request comes from one. */
   webContents: WebContents | null;
 }
 
 export type BeforeRequestVerdict = { cancel: true } | { redirectURL: string } | undefined;
 export type BeforeRequestHandler = (req: RequestContext) => BeforeRequestVerdict;
-/** Changes the request headers in place. */
 export type HeadersHandler = (req: RequestContext, headers: Record<string, string>) => void;
 
-/**
- * The one place that listens to a session's requests. Electron allows a single listener per event,
- * so every feature that blocks, redirects or rewrites requests (ad blocking, HTTPS-only, privacy
- * headers) adds a handler here and they run in the order they were added.
- */
+export interface ResponseContext extends RequestContext {
+  statusCode: number;
+  responseHeaders: Record<string, string[]>;
+  sent: { referer: string | null; origin: string | null };
+}
+export type ResponseHandler = (res: ResponseContext) => void;
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host || "(no host)";
+  } catch {
+    return "(unparsable address)";
+  }
+}
+
+const MAX_REMEMBERED_REQUESTS = 400;
+
 export class RequestPipeline {
   private readonly before: BeforeRequestHandler[] = [];
   private readonly headers: HeadersHandler[] = [];
+  private readonly responses: ResponseHandler[] = [];
+  private readonly sentHeaders = new Map<number, { referer: string | null; origin: string | null }>();
 
-  /** Runs before a request is sent; the first handler that cancels or redirects decides. */
+  onHeadersReceived(handler: ResponseHandler): void {
+    this.responses.push(handler);
+  }
+
   onBeforeRequest(handler: BeforeRequestHandler): void {
     this.before.push(handler);
   }
 
-  /** Runs on the headers of a request about to be sent. */
   onBeforeSendHeaders(handler: HeadersHandler): void {
     this.headers.push(handler);
   }
@@ -46,7 +57,7 @@ export class RequestPipeline {
         try {
           verdict = h(ctx);
         } catch (e) {
-          console.error("request handler failed:", e);
+          console.error(`request handler failed for ${hostOf(ctx.url)}:`, e);
           continue;
         }
         if (verdict) return callback(verdict);
@@ -63,12 +74,36 @@ export class RequestPipeline {
           console.error("header handler failed:", e);
         }
       }
+      if (this.responses.length > 0 && details.webContents) {
+        this.sentHeaders.set(details.id, {
+          referer: requestHeaders[headerKey(requestHeaders, "Referer") ?? ""] ?? null,
+          origin: requestHeaders[headerKey(requestHeaders, "Origin") ?? ""] ?? null,
+        });
+        if (this.sentHeaders.size > MAX_REMEMBERED_REQUESTS) this.sentHeaders.delete(this.sentHeaders.keys().next().value as number);
+      }
       callback({ requestHeaders });
+    });
+    ses.webRequest.onHeadersReceived((details, callback) => {
+      if (this.responses.length > 0) {
+        const responseHeaders: Record<string, string[]> = {};
+        for (const [name, values] of Object.entries(details.responseHeaders ?? {})) responseHeaders[name.toLowerCase()] = values;
+        const sent = this.sentHeaders.get(details.id) ?? { referer: null, origin: null };
+        this.sentHeaders.delete(details.id);
+        const ctx: ResponseContext = { ...contextOf(details), statusCode: details.statusCode, responseHeaders, sent };
+        for (const h of this.responses) {
+          try {
+            h(ctx);
+          } catch (e) {
+            console.error("response handler failed:", e);
+          }
+        }
+      }
+      callback({});
     });
   }
 }
 
-function contextOf(details: OnBeforeRequestListenerDetails | OnBeforeSendHeadersListenerDetails): RequestContext {
+function contextOf(details: OnBeforeRequestListenerDetails | OnBeforeSendHeadersListenerDetails | OnHeadersReceivedListenerDetails): RequestContext {
   const wc = details.webContents ?? null;
   const frame = details.frame ?? null;
   let documentUrl = "";
@@ -88,7 +123,6 @@ function contextOf(details: OnBeforeRequestListenerDetails | OnBeforeSendHeaders
   };
 }
 
-/** Header lookup that ignores case (the engine keeps the case a request was built with). */
 export function headerKey(headers: Record<string, string>, name: string): string | undefined {
   const lower = name.toLowerCase();
   return Object.keys(headers).find((k) => k.toLowerCase() === lower);

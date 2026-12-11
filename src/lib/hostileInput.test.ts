@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 import { isProbablyUrl, resolveInput, withDotCom } from "./urlInput";
 import { displayUrl, domainOf, faviconUrl, splitAddress, splitFullAddress } from "./url";
 
-// What is typed into the address bar is the least trusted text the browser
-// handles. None of the helpers may throw on it: an exception in the middle of
-// a keystroke handler leaves the address bar dead until the window is reloaded.
-
 const PIECES = [
   "http://", "https://", "file:///", "javascript:", "data:", "browser://", "about:", "blob:", "[", "]", "::1",
   "%", "%2e%2e", "%00", "%zz", "..", "/", "\\", "@", ":", "?", "#", " ", "\t", "\n", "\0", "é", "я", "😀",
@@ -13,7 +9,6 @@ const PIECES = [
   "<", ">", '"', "'", "192.168.0.1", "[::ffff:1.2.3.4]", "\ud800", "\udfff",
 ];
 
-// A small deterministic generator, so a failure can be reproduced.
 function rng(seed: number) {
   let s = seed >>> 0;
   return () => {
@@ -48,8 +43,6 @@ function feed(input: string) {
 describe("address bar helpers on hostile input", () => {
   it("never throw on random mixes of schemes, brackets, escapes and odd characters", { timeout: 60_000 }, () => {
     const next = rng(0x9e3779b9);
-    // The input is only written out for a failure: serialising it on every
-    // pass made this slow enough to time out next to a busy machine.
     const failures: string[] = [];
     for (let i = 0; i < 20_000 && failures.length < 5; i++) {
       const input = sample(next);

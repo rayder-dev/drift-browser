@@ -1,10 +1,4 @@
-/* The small pictures beside settings — see SettingPreview.tsx. Everything is
-   drawn in the theme's own variables, at a fixed 132x64 so a column of them
-   lines up down the page. */
-
 .frame {
-  /* Pushed up against the control it illustrates rather than floating in
-     the middle of the row (rows are `space-between`). */
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -62,8 +56,6 @@
   font-size: 10px;
   color: var(--text-tertiary);
 }
-
-/* ---- miniature browser ------------------------------------------------ */
 
 .browser {
   display: flex;
@@ -236,8 +228,6 @@
   opacity: 0.5;
 }
 
-/* ---- the strip on its own --------------------------------------------- */
-
 .strip {
   display: flex;
   align-items: flex-end;
@@ -285,7 +275,6 @@
   color: var(--text-tertiary);
 }
 
-/* Tab shapes — the same outlines as TabBar.module.css, scaled down. */
 .frame[data-shape="parallelogram"] .stripTab {
   border-radius: 0;
   clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
@@ -438,7 +427,6 @@
   background: color-mix(in srgb, var(--bg-panel) 72%, transparent);
 }
 
-/* A tab that has just opened. */
 .fresh {
   outline: 1.5px solid var(--accent);
   outline-offset: -1.5px;
@@ -488,8 +476,6 @@
   background: transparent;
   opacity: 0.5;
 }
-
-/* ---- tab previews ----------------------------------------------------- */
 
 .previewWrap {
   display: flex;
@@ -553,8 +539,6 @@
   overflow: hidden;
 }
 
-/* ---- suspension ------------------------------------------------------- */
-
 .asleep {
   opacity: 0.45;
 }
@@ -580,8 +564,6 @@
   height: 100%;
   background: var(--status-yellow);
 }
-
-/* ---- pages ------------------------------------------------------------ */
 
 .sitePage {
   position: relative;
@@ -733,16 +715,12 @@
   }
 }
 
-/* A settings window too narrow for label, picture and control side by side
-   keeps the two that matter. */
 @media (max-width: 640px) {
   .frame {
     display: none;
   }
 }
 
-/* Shapes cut with clip-path cut off anything hanging outside the tab, the
-   step numbers included: those sit inside the tab instead. */
 .frame[data-shape="parallelogram"] .step,
 .frame[data-shape="trapezoid"] .step,
 .frame[data-shape="notched"] .step {

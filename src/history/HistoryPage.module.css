@@ -9,9 +9,6 @@
 .header {
   width: min(720px, 100%);
   display: flex;
-  /* Title, search and three buttons that do not shrink: in a narrow window
-     they ran off the right edge and put a sideways scrollbar under the whole
-     page. Wrapped, the buttons drop to a second line instead. */
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
@@ -91,9 +88,6 @@
   margin: -12px 0 12px;
   font-size: 12px;
   color: var(--accent);
-  /* Appears rather than blinking into existence: these say something
-     happened a moment ago, and a message that fades up is easier to notice
-     out of the corner of the eye than one that is simply there. */
   animation: noticeIn var(--duration-base) var(--ease-out) backwards;
 }
 
@@ -186,9 +180,6 @@
   color: var(--text-tertiary);
 }
 
-/* The link and its delete button, side by side. The wrapper carries the hover
-   highlight rather than the link, so pointing at the button lights the row it
-   belongs to instead of leaving it looking like a control for the list. */
 .rowWrap {
   display: flex;
   align-items: center;
@@ -212,9 +203,6 @@
   text-decoration: none;
 }
 
-/* Out of the way until the row is pointed at — a list read top to bottom
-   should not carry a column of delete buttons down its right edge. Kept for
-   keyboard focus too, or it would be a control only a mouse could reach. */
 .rowRemove {
   display: flex;
   align-items: center;
@@ -268,10 +256,6 @@
   text-overflow: ellipsis;
 }
 
-/* Takes the same flex slot .rowUrl does above it, so content matches line up
-   with the ordinary rows. Two lines rather than one: a snippet clipped at
-   this width usually cuts off before the word that was searched for, which
-   is the one word it exists to show. */
 .rowSnippet {
   flex: 1;
   font-size: 12px;

@@ -1,14 +1,3 @@
-/**
- * The settings sidebar's split: which cards belong to which page.
- *
- * Settings is one 2000-line file of cards, each wrapped in a `Group` naming
- * the page it belongs to. Nothing about that arrangement is checked by the
- * compiler — a card wrapped in the wrong id, or in none at all, renders
- * perfectly well and simply cannot be found by anyone looking for it. So
- * what is asserted here is the property the sidebar depends on: every page
- * shows something, every card is on exactly one page, and no card is
- * reachable from a page it does not belong to.
- */
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { TabSettings } from "./TabSettings";
@@ -16,14 +5,13 @@ import { SettingsCategoryContext } from "./SettingsCategoryContext";
 import { SETTINGS_CATEGORIES } from "./categories";
 import { FALLBACK_SETTINGS } from "../../hooks/useSettings";
 
-// Every card that talks to Rust is on some page, so the whole module is
-// stood in for rather than the handful of calls one page happens to make.
-vi.mock("../../lib/tauriApi", () => ({
+vi.mock("../../lib/ipcApi", () => ({
   NEW_TAB_URL: "browser://newtab",
   clearBrowsingData: vi.fn(async () => {}),
   clearPageTextIndex: vi.fn(async () => 0),
   getSyncStatus: vi.fn(async () => null),
   makeDefaultBrowser: vi.fn(async () => true),
+  getDefaultBrowser: vi.fn(async () => false),
   pickDownloadDir: vi.fn(async () => null),
   pickSyncFolder: vi.fn(async () => null),
   syncNow: vi.fn(async () => null),
@@ -39,15 +27,12 @@ vi.mock("../../lib/tauriApi", () => ({
   setAppLockPassword: vi.fn(async () => {}),
 }));
 
-/** The section headings visible on one page of the sidebar. */
 function headingsOn(category: string): string[] {
   const view = render(
     <SettingsCategoryContext.Provider value={category}>
       <TabSettings settings={FALLBACK_SETTINGS} patchSettings={() => {}} />
     </SettingsCategoryContext.Provider>,
   );
-  // The cards' own headings, which are what the eye lands on — every card
-  // has exactly one.
   const headings = Array.from(
     view.container.querySelectorAll("[class*='sectionTitle']"),
     (node) => node.textContent?.trim() ?? "",
@@ -72,8 +57,6 @@ describe("the settings sidebar", () => {
         seen.set(heading, category.id);
       }
     }
-    // A card that lost its wrapper would be on no page at all, and the two
-    // assertions above would both still pass — this is what catches it.
     expect(seen.size).toBeGreaterThanOrEqual(14);
   });
 
@@ -86,8 +69,6 @@ describe("the settings sidebar", () => {
     expect(tabs).not.toContain("Startup & Homepage");
   });
 
-  /** The point of splitting the wall up: a page renders its own cards and
-   * nothing else, rather than hiding the rest with CSS. */
   it("does not render the cards of other pages at all", () => {
     render(
       <SettingsCategoryContext.Provider value="downloads">

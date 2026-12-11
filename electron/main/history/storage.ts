@@ -2,9 +2,6 @@ import path from "node:path";
 import { hostMatchesList, isWebContent } from "../lib/urlPolicy";
 import { cancelDeferred, readJson, writeAtomic, writeJsonDeferred } from "../storage/atomicFile";
 
-// Port of src-tauri/src/history/storage.rs. Same file (history.json), same shape:
-// one row per visit, oldest first, no length limit.
-
 export interface HistoryEntry {
   url: string;
   title: string;
@@ -17,7 +14,6 @@ export interface TopSite {
   visitCount: number;
 }
 
-/** A burst of visits is written once after this long. */
 const WRITE_DELAY_MS = 1500;
 const MAX_TITLE_LEN = 512;
 
@@ -32,20 +28,21 @@ export class HistoryStore {
   constructor(dataDir: string) {
     this.file = path.join(dataDir, "history.json");
     const raw = readJson<unknown>(this.file);
-    const stored = Array.isArray(raw) ? raw.filter(isEntry) : [];
-    // Internal pages never belong in history; drop any that an old build let in.
+    const stored = Array.isArray(raw) ? raw.filter(isMendable).map(mend) : [];
     this.entries = stored.filter((e) => isWebContent(e.url));
     if (this.entries.length !== stored.length) this.saveNow();
   }
 
-  /** A visit to a web page; internal pages are ignored. */
   record(url: string, title: string): void {
     if (!isWebContent(url)) return;
-    this.entries.push({ url, title: clampTitle(title), visitedAt: Date.now() });
+    let visitedAt = Date.now();
+    for (let i = this.entries.length - 1; i >= 0 && i >= this.entries.length - 20 && this.entries[i].visitedAt >= visitedAt; i--) {
+      if (this.entries[i].url === url && this.entries[i].visitedAt === visitedAt) visitedAt++;
+    }
+    this.entries.push({ url, title: clampTitle(title), visitedAt });
     this.save();
   }
 
-  /** Every visit, oldest first (a copy). */
   all(): HistoryEntry[] {
     return this.entries.map((e) => ({ ...e }));
   }
@@ -55,7 +52,6 @@ export class HistoryStore {
     this.save();
   }
 
-  /** Removals are written at once: someone who deleted history expects it gone from disk. */
   clear(): void {
     this.entries = [];
     this.saveNow();
@@ -69,6 +65,10 @@ export class HistoryStore {
     return removed;
   }
 
+  hasUrl(url: string): boolean {
+    return this.entries.some((e) => e.url === url);
+  }
+
   removeVisit(url: string, visitedAt: number): boolean {
     const at = this.entries.findIndex((e) => e.url === url && e.visitedAt === visitedAt);
     if (at < 0) return false;
@@ -77,7 +77,6 @@ export class HistoryStore {
     return true;
   }
 
-  /** Forgets everything from `sinceMs` on. */
   clearSince(sinceMs: number): void {
     this.entries = this.entries.filter((e) => e.visitedAt < sinceMs);
     this.saveNow();
@@ -91,7 +90,6 @@ export class HistoryStore {
     return removed;
   }
 
-  /** Clears history except for the sites the person asked to keep. */
   clearExceptHosts(keepHosts: string[]): void {
     this.entries = this.entries.filter((e) => {
       try {
@@ -103,7 +101,6 @@ export class HistoryStore {
     this.saveNow();
   }
 
-  /** The page's real title arrives after the visit was recorded; put it on the latest visit. */
   updateLastTitle(url: string, title: string): void {
     for (let i = this.entries.length - 1; i >= 0; i--) {
       if (this.entries[i].url === url) {
@@ -114,15 +111,18 @@ export class HistoryStore {
     this.save();
   }
 
-  /** Merges visits from elsewhere, skipping any (url, time) already present; returns how many were added. */
   import(newEntries: HistoryEntry[]): number {
-    const seen = new Set(this.entries.map((e) => `${e.visitedAt}\n${e.url}`));
+    const second = (t: number) => Math.floor(t / 1000);
+    const seen = new Set(this.entries.map((e) => `${second(e.visitedAt)}\n${e.url}`));
+    const now = Date.now();
     let added = 0;
-    for (const e of newEntries) {
-      const key = `${e.visitedAt}\n${e.url}`;
+    for (const entry of newEntries) {
+      if (!isWebContent(entry.url) || !Number.isFinite(entry.visitedAt) || entry.visitedAt <= 0 || entry.visitedAt > now + 5 * 60_000) continue;
+      const e = entry;
+      const key = `${second(e.visitedAt)}\n${e.url}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      this.entries.push({ ...e });
+      this.entries.push({ ...e, title: typeof e.title === "string" ? clampTitle(e.title) : "" });
       added++;
     }
     this.entries.sort((a, b) => a.visitedAt - b.visitedAt);
@@ -130,7 +130,6 @@ export class HistoryStore {
     return added;
   }
 
-  /** Newest first, optionally filtered by URL or title (case-insensitive), paged by offset and limit. */
   recentPage(query: string | undefined, offset: number, limit: number): HistoryEntry[] {
     const needle = (query ?? "").toLowerCase();
     const out: HistoryEntry[] = [];
@@ -151,7 +150,6 @@ export class HistoryStore {
     return this.recentPage(query, 0, limit);
   }
 
-  /** Most visited pages, ties broken by the latest visit and then by address. */
   topSites(limit: number): TopSite[] {
     const byUrl = new Map<string, { count: number; latestAt: number; title: string }>();
     for (const e of this.entries) {
@@ -184,7 +182,12 @@ export class HistoryStore {
   }
 }
 
-function isEntry(v: unknown): v is HistoryEntry {
+function isMendable(v: unknown): boolean {
+  const e = v as Partial<HistoryEntry> | null;
+  return typeof e === "object" && e !== null && typeof e.url === "string" && typeof e.visitedAt === "number";
+}
+
+function mend(v: unknown): HistoryEntry {
   const e = v as HistoryEntry;
-  return typeof e === "object" && e !== null && typeof e.url === "string" && typeof e.title === "string" && typeof e.visitedAt === "number";
+  return typeof e.title === "string" ? e : { ...e, title: "" };
 }

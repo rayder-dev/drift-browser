@@ -1,27 +1,31 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { TabGroup } from "../../state/TabSystemContext";
 import { t } from "../../i18n";
 
-/** A tab group's chip in the strip or the vertical list: a click folds the
- * group, a double-click renames it in place.
- *
- * In place, not through `window.prompt`: that is WebView2's own dialog,
- * titled with the app's internal origin ("tauri.localhost says") and drawn
- * in the system's style rather than the browser's. */
 export function GroupHeader({
   group,
   className,
   dotClassName,
   onToggle,
   onRename,
+  onRemove,
 }: {
   group: TabGroup;
   className: string;
   dotClassName: string;
   onToggle: () => void;
   onRename: (name: string) => void;
+  onRemove?: () => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  const foldTimer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (foldTimer.current !== null) window.clearTimeout(foldTimer.current);
+    },
+    [],
+  );
 
   if (draft !== null) {
     const commit = () => {
@@ -33,7 +37,6 @@ export function GroupHeader({
       <span className={className}>
         <span className={dotClassName} style={{ background: group.color }} />
         <input
-          // Focused the moment it appears, which is the whole of the gesture.
           autoFocus
           value={draft}
           aria-label={t("Rename group")}
@@ -42,6 +45,7 @@ export function GroupHeader({
           onFocus={(e) => e.currentTarget.select()}
           onBlur={commit}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
             if (e.key === "Enter") commit();
             else if (e.key === "Escape") setDraft(null);
           }}
@@ -62,15 +66,46 @@ export function GroupHeader({
   return (
     <button
       className={className}
-      onClick={onToggle}
+      onClick={() => {
+        if (foldTimer.current !== null) window.clearTimeout(foldTimer.current);
+        foldTimer.current = window.setTimeout(() => {
+          foldTimer.current = null;
+          onToggle();
+        }, 220);
+      }}
       onDoubleClick={(e) => {
         e.stopPropagation();
+        if (foldTimer.current !== null) window.clearTimeout(foldTimer.current);
+        foldTimer.current = null;
         setDraft(group.name);
       }}
       title={group.collapsed ? t("Expand group (double-click to rename)") : t("Collapse group (double-click to rename)")}
     >
       <span className={dotClassName} style={{ background: group.color }} />
       {group.name}
+      {onRemove && (
+        <span
+          role="button"
+          tabIndex={0}
+          title={t("End split view")}
+          aria-label={t("End split view")}
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              e.stopPropagation();
+              onRemove();
+            }
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+          style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 16, height: 16, marginLeft: 6, borderRadius: 4, cursor: "pointer", opacity: 0.8 }}
+        >
+          <X size={12} strokeWidth={2.5} />
+        </span>
+      )}
     </button>
   );
 }

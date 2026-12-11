@@ -1,11 +1,15 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { pushMediaScript } from "./media";
-import { mayBeSuspended, restoreScript } from "./suspension";
+import { mayBeSuspended, restoreScript, samePage, tabMemoryShares } from "./suspension";
 
-const idle = { active: false, suspended: false, pinned: false, audible: false, dirty: false, disabled: false };
+const idle = { active: false, suspended: false, pinned: false, audible: false, dirty: false, disabled: false, floating: false };
 
 describe("which tabs may sleep", () => {
+  it("a tab whose video is in a floating window may not, even paused", () => {
+    expect(mayBeSuspended({ ...idle, floating: true })).toBe(false);
+  });
+
   it("an ordinary background tab may", () => {
     expect(mayBeSuspended(idle)).toBe(true);
   });
@@ -24,6 +28,27 @@ describe("restoring a woken page", () => {
     const js = restoreScript("1); alert(1); (");
     expect(js).toContain("snapshot = null");
     expect(js).not.toContain("alert(1)");
+  });
+});
+
+describe("whose state a woken page gets", () => {
+  it("the page it was saved from, whatever its query or fragment", () => {
+    expect(samePage("https://a.test/form?x=1", "https://a.test/form#top")).toBe(true);
+  });
+  it("not another site or another page", () => {
+    expect(samePage("https://a.test/form", "https://b.test/form")).toBe(false);
+    expect(samePage("https://a.test/form", "https://a.test/other")).toBe(false);
+    expect(samePage("https://a.test/form", "about:blank")).toBe(false);
+  });
+});
+
+describe("memory the tabs hold", () => {
+  it("counts a shared process once and splits it among its tabs", () => {
+    const { total, share } = tabMemoryShares(new Map([["a", 1], ["b", 1], ["c", 2], ["d", undefined]]), new Map([[1, 900], [2, 100]]));
+    expect(total).toBe(1000);
+    expect(share.get("a")).toBe(450);
+    expect(share.get("c")).toBe(100);
+    expect(share.has("d")).toBe(false);
   });
 });
 

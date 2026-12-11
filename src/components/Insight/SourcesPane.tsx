@@ -34,8 +34,6 @@ import type { DevtoolsSession } from "./session";
 import { Check, cx, Empty, Select, Split, ToolButton, Toolbar, ToolSep, useMenu, useSize } from "./ui";
 import s from "./DevTools.module.css";
 
-// ---- the navigator ---------------------------------------------------------------
-
 interface TreeNode {
   key: string;
   name: string;
@@ -113,7 +111,7 @@ function Navigator({
   try {
     pageHost = new URL(session.url).host;
   } catch {
-    /* not a web page */
+    void 0;
   }
   const isOpen = (node: TreeNode, depth: number) => expanded.has(node.key) !== (depth === 0 && node.name === pageHost);
 
@@ -231,8 +229,6 @@ function SearchAll({ session, openSource }: { session: DevtoolsSession; openSour
   );
 }
 
-// ---- the editor ---------------------------------------------------------------------
-
 interface OpenFile {
   id: string;
   pretty: boolean;
@@ -297,7 +293,6 @@ function Editor({
     return { line: pos.line, column: pos.column };
   };
 
-  // A reveal (a console link, a search hit) is given in source lines.
   useEffect(() => {
     if (reveal) setRevealLine({ line: toDisplay(reveal.line), seq: reveal.seq });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -486,8 +481,6 @@ function Editor({
     </div>
   );
 }
-
-// ---- the debugger sidebar -----------------------------------------------------------------
 
 function Section({ title, children, open = true, actions }: { title: string; children: ReactNode; open?: boolean; actions?: ReactNode }) {
   return (
@@ -800,8 +793,6 @@ function DebuggerSidebar({ session, openSource }: { session: DevtoolsSession; op
   );
 }
 
-// ---- the pane ------------------------------------------------------------------------------
-
 function QuickOpen({ session, onPick, onClose }: { session: DevtoolsSession; onPick: (id: string) => void; onClose: () => void }) {
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
@@ -870,7 +861,6 @@ export function SourcesPane({ session, active }: { session: DevtoolsSession; act
     if (line !== undefined) setReveal({ line, seq: Date.now() });
   }
 
-  // Requests from other panes.
   const request = session.reveal.value();
   const handled = useRef(0);
   useEffect(() => {
@@ -879,7 +869,6 @@ export function SourcesPane({ session, active }: { session: DevtoolsSession; act
     openSource(request.sourceId, request.line);
   }, [active, request]);
 
-  // A pause opens the paused file.
   const frame = dbg.paused?.callFrames[dbg.selectedFrame];
   const pausedKey = frame ? `${frame.callFrameId}` : "";
   useEffect(() => {

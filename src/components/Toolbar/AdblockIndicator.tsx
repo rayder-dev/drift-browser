@@ -1,23 +1,20 @@
 import { useState } from "react";
-import { emitTo } from "@tauri-apps/api/event";
+import { emitTo } from "@ipc/event";
 import { ShieldCheck } from "lucide-react";
-import { ADBLOCK_STATS_URL, getTabBlockedHosts, TrackerCount } from "../../lib/tauriApi";
+import { ADBLOCK_STATS_URL, getTabBlockedHosts, TrackerCount } from "../../lib/ipcApi";
 import styles from "./AdblockIndicator.module.css";
 import { t, tn } from "../../i18n";
 import { windowLabel } from "../../lib/windowLabel";
 
 interface AdblockIndicatorProps {
   count: number;
-  /** The tab whose page the count is for. */
   tabId: string | null;
 }
 
-/** Five digits and up are shortened ("12K"), so the counter stays one size. */
 function shortCount(count: number): string {
   return count < 10_000 ? String(count) : new Intl.NumberFormat(undefined, { notation: "compact" }).format(count);
 }
 
-/** Most hosts the tooltip lists; the rest are summed up in one line. */
 const TOOLTIP_HOSTS = 8;
 
 function tooltip(count: number, hosts: TrackerCount[]): string {
@@ -30,13 +27,6 @@ function tooltip(count: number, hosts: TrackerCount[]): string {
   return `${heading}\n${names}:\n${lines.join("\n")}`;
 }
 
-// Opens the per-site tracker dashboard (browser://adblock-stats) — same
-// "open-new-tab" event OverflowMenuPanel.tsx/CommandPalette.tsx already use
-// for Bookmarks/History/Downloads.
-//
-// The tooltip says which trackers were blocked on this page, not only how
-// many. It is read when the pointer arrives rather than kept up to date: the
-// list is only ever looked at here, and the count beside it is already live.
 export function AdblockIndicator({ count, tabId }: AdblockIndicatorProps) {
   const [hosts, setHosts] = useState<TrackerCount[]>([]);
 
@@ -57,8 +47,6 @@ export function AdblockIndicator({ count, tabId }: AdblockIndicatorProps) {
       onMouseEnter={refresh}
       onFocus={refresh}
       onClick={() => void emitTo(windowLabel(), "open-new-tab", { url: ADBLOCK_STATS_URL })}
-      // Left edge OverflowMenu.tsx anchors its widened dropdown to — see
-      // that file's toggle() for why.
       data-toolbar-anchor="ads-tracker"
     >
       <ShieldCheck size={14} strokeWidth={2.25} className={styles.icon} />

@@ -1,7 +1,3 @@
-/* Two columns: the list of pages, and the page. The sidebar stays put while
-   the settings themselves scroll, so the way back to another section is
-   always on screen — the old single grid of every card at once had no such
-   fixed point, and finding one switch meant reading the whole wall. */
 .page {
   height: 100%;
   display: grid;
@@ -30,13 +26,9 @@
 .brandIcon {
   flex-shrink: 0;
   color: var(--accent);
-  /* Each click adds a full turn to the inline `rotate()` (see SpinningGear);
-     the long ease-out is what lets it coast to a stop, and a click while it
-     is still moving just extends the movement. */
   transition: transform 1100ms cubic-bezier(0.14, 0.72, 0.2, 1);
 }
 
-/* The gear as a button: nothing of the button shows but the gear. */
 .gear {
   display: inline-flex;
   align-items: center;
@@ -91,12 +83,10 @@
   flex-shrink: 0;
 }
 
-/* The list of what is new, set a little apart from the settings groups. */
 .navItemSeparated {
   margin-top: 12px;
 }
 
-/* "Something new has not been looked at yet": the quietest way to say so. */
 .navDot {
   margin-left: auto;
   flex-shrink: 0;
@@ -110,10 +100,6 @@
   height: 100%;
   overflow-y: auto;
   padding: 28px 32px 60px;
-  /* Each section arrives rather than replacing the last one in place —
-     see the `key` on this element in SettingsPage.tsx. Short and small:
-     the sidebar stays put, so this is the only thing that moves, and it
-     only has to say "this is a different page now". */
   animation: sectionIn var(--duration-base) var(--ease-out) backwards;
 }
 
@@ -125,8 +111,6 @@
 }
 
 .contentHeader {
-  /* Same width as the cards below, so the heading and the cards share a
-     left and right edge instead of the text running the full window. */
   max-width: 760px;
   margin-bottom: 18px;
 }
@@ -145,8 +129,6 @@
   color: var(--text-tertiary);
 }
 
-/* One column, not a grid: a section holds a handful of cards at most, and
-   reading them top to bottom is the point of having split them up. */
 .cards {
   max-width: 760px;
   display: flex;

@@ -1,9 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { isPulledOut, reorderedBy } from "./dragManager";
+import { isPulledOut, keepsLockedFirst, pullDirection, reorderedBy } from "./dragManager";
 
-/** Shorthand for "the pointer is in front of `id`". */
+describe("keepsLockedFirst", () => {
+  const pinned = new Set(["p1", "p2"]);
+
+  it("accepts an order with the pinned tabs together at the front", () => {
+    expect(keepsLockedFirst(["p1", "p2", "a", "b"], pinned)).toBe(true);
+    expect(keepsLockedFirst(["p2", "p1", "a"], pinned)).toBe(true);
+  });
+
+  it("refuses an order that puts another tab in front of or among them", () => {
+    expect(keepsLockedFirst(["a", "p1", "p2", "b"], pinned)).toBe(false);
+    expect(keepsLockedFirst(["p1", "a", "p2"], pinned)).toBe(false);
+  });
+
+  it("accepts anything when nothing is pinned", () => {
+    expect(keepsLockedFirst(["a", "b"], new Set())).toBe(true);
+    expect(keepsLockedFirst(["a", "b"], undefined)).toBe(true);
+  });
+
+  it("is what keeps a tab dragged to the front from landing among the pinned ones", () => {
+    const next = reorderedBy(["p1", "p2", "a", "b"], "b", { beforeId: "p1", lastId: "b" });
+    expect(next).toEqual(["b", "p1", "p2", "a"]);
+    expect(keepsLockedFirst(next ?? [], pinned)).toBe(false);
+  });
+});
+
 const before = (id: string, lastId: string) => ({ beforeId: id, lastId });
-/** Shorthand for "the pointer is past the last rendered tab". */
 const past = (lastId: string) => ({ beforeId: null, lastId });
 
 describe("reorderedBy", () => {
@@ -16,13 +39,7 @@ describe("reorderedBy", () => {
     expect(reorderedBy(["a", "b", "c"], "a", past("c"))).toEqual(["b", "c", "a"]);
   });
 
-  // The strip renders fewer tabs than it reorders: a collapsed group's tabs
-  // are in the id list with no element of their own. Anchoring on an index
-  // into the rendered children put a tab dropped at the far right of the
-  // strip in the middle of the real order.
   describe("with tabs that are in the list but not rendered", () => {
-    // a [b c] d — b and c hidden inside a collapsed group, so the strip
-    // renders a and d only.
     const ids = ["a", "b", "c", "d"];
 
     it("drops past the last rendered tab at the end, not just past it", () => {
@@ -34,7 +51,6 @@ describe("reorderedBy", () => {
     });
 
     it("drops in front of a rendered tab that trails hidden ones", () => {
-      // a [b c] d e, dragging e in front of d.
       expect(reorderedBy(["a", "b", "c", "d", "e"], "e", before("d", "e"))).toEqual([
         "a",
         "b",
@@ -61,8 +77,26 @@ describe("reorderedBy", () => {
   });
 });
 
+describe("pullDirection", () => {
+  const strip = { left: 0, right: 800, top: 100, bottom: 136 };
+  const list = { left: 0, right: 240, top: 0, bottom: 900 };
+
+  it("sends a tab pulled down toward the page to a split", () => {
+    expect(pullDirection(strip, 400, 250, "horizontal")).toBe("content");
+    expect(pullDirection(list, 340, 400, "vertical")).toBe("content");
+  });
+
+  it("sends a tab pulled the other way to a window of its own", () => {
+    expect(pullDirection(strip, 400, 20, "horizontal")).toBe("away");
+    expect(pullDirection(list, -100, 400, "vertical")).toBe("away");
+  });
+
+  it("leaves a tab still in the strip alone", () => {
+    expect(pullDirection(strip, 400, 120, "horizontal")).toBeNull();
+  });
+});
+
 describe("isPulledOut", () => {
-  // A horizontal strip across the top of the window.
   const strip = { left: 0, right: 800, top: 0, bottom: 36 };
 
   it("keeps a tab wobbling under the strip in the strip", () => {

@@ -23,8 +23,8 @@ function profile(): string {
   fs.mkdirSync(path.join(at, "plugins", "reader"), { recursive: true });
   fs.writeFileSync(path.join(at, "plugins", "registry.json"), JSON.stringify({ installed: [{ id: "reader", enabled: true, grantedPermissions: ["tabs"] }] }));
   fs.writeFileSync(path.join(at, "plugins", "reader", "storage.json"), "{}");
-  fs.mkdirSync(path.join(at, "webview2", "Default"), { recursive: true });
-  fs.writeFileSync(path.join(at, "webview2", "Default", "Cookies"), Buffer.alloc(2048));
+  fs.mkdirSync(path.join(at, "browser-data", "Default"), { recursive: true });
+  fs.writeFileSync(path.join(at, "browser-data", "Default", "Cookies"), Buffer.alloc(2048));
   fs.writeFileSync(path.join(at, "settings.corrupt-123"), "{");
   fs.writeFileSync(path.join(at, "page_index.json"), "[]");
   return at;
@@ -95,7 +95,7 @@ describe("profile backup", () => {
   it("leaves the engine's data, debris and caches behind", async () => {
     const target = tmp();
     await restore(target, PASSWORD, await create(profile(), "P", PASSWORD, "1"));
-    for (const gone of ["webview2", "settings.corrupt-123", "page_index.json"]) expect(fs.existsSync(path.join(target, gone))).toBe(false);
+    for (const gone of ["browser-data", "settings.corrupt-123", "page_index.json"]) expect(fs.existsSync(path.join(target, gone))).toBe(false);
   });
   it("summary counts what a backup would hold", () => {
     const s = summary(profile());
@@ -128,7 +128,7 @@ describe("profile backup", () => {
   it("an entry outside the allowlist or reaching outside the folder refuses the whole restore, and nothing is touched", async () => {
     const target = tmp();
     fs.writeFileSync(path.join(target, "bookmarks.json"), "keep");
-    for (const bad of ["../evil.json", "plugins/../../evil", "C:/Windows/x", "sub\\dir.json", "notes.txt", "/etc/passwd", "plugins//x", ".drift-backup.json2"]) {
+    for (const bad of ["../evil.json", "plugins/../../evil", "C:/Windows/x", "sub\\dir.json", "notes.txt", "/etc/passwd", "plugins//x", ".drift-backup.json2", "plugins/.. /evil", "plugins/x./y", "plugins/..."]) {
       const manifest = entry(".drift-backup.json", JSON.stringify({ createdAt: 1, appVersion: "1", profileName: "x", fileCount: 1 }));
       const file = await crypto.seal(PASSWORD, gzipSync(archive.pack([manifest, entry(bad, "x")])));
       await expect(restore(target, PASSWORD, file), bad).rejects.toThrow(/unexpected file/);
@@ -136,7 +136,7 @@ describe("profile backup", () => {
     expect(fs.readFileSync(path.join(target, "bookmarks.json"), "utf8")).toBe("keep");
     expect(fs.readdirSync(target)).toEqual(["bookmarks.json"]);
     expect(() => allowedPath(target, "settings.json")).not.toThrow();
-  });
+  }, 30_000);
   it("a backup without its contents list is refused", async () => {
     const file = await crypto.seal(PASSWORD, gzipSync(archive.pack([entry("settings.json", "{}")])));
     await expect(inspect(PASSWORD, file)).rejects.toThrow(/missing its contents list/);

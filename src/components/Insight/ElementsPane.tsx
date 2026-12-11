@@ -29,7 +29,7 @@ function Attr({ name, value, onEdit }: { name: string; value: string; onEdit: ()
   const shown = value.length > 120 ? `${value.slice(0, 120)}…` : value;
   const isLink = (name === "href" || name === "src") && value;
   return (
-    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
+     
     <span
       className={s.domAttr}
       onDoubleClick={(e) => {
@@ -69,8 +69,6 @@ export function ElementsPane({ session, active }: { session: DevtoolsSession; ac
   const rows: Row[] = dom.rows();
   const selectedIndex = rows.findIndex((r) => r.id === dom.selectedId && !r.closing);
 
-  // Keep the selected row in view when it is selected from elsewhere (the
-  // picker, the Console, a breadcrumb).
   const lastSelected = useRef<number | null>(null);
   useEffect(() => {
     if (dom.selectedId !== lastSelected.current && selectedIndex >= 0) {
@@ -122,7 +120,7 @@ export function ElementsPane({ session, active }: { session: DevtoolsSession; ac
         }
         const text = node.value.trim().replace(/\s+/g, " ");
         return (
-          // eslint-disable-next-line jsx-a11y/no-static-element-interactions
+           
           <span className={s.domText} onDoubleClick={() => setEditing({ id: node.id, what: "text" })}>
             &quot;{text.length > 200 ? `${text.slice(0, 200)}…` : text}&quot;
           </span>
@@ -154,7 +152,7 @@ export function ElementsPane({ session, active }: { session: DevtoolsSession; ac
           onCancel={() => setEditing(null)}
         />
       ) : (
-        // eslint-disable-next-line jsx-a11y/no-static-element-interactions
+         
         <span className={s.domTagName} onDoubleClick={(e) => {
           e.stopPropagation();
           setEditing({ id: node.id, what: "tag" });
@@ -223,7 +221,7 @@ export function ElementsPane({ session, active }: { session: DevtoolsSession; ac
         functionDeclaration: "function(){this.style.visibility=this.style.visibility==='hidden'?'':'hidden'}",
       });
     } catch {
-      /* not an element any more */
+      void 0;
     }
   }
 

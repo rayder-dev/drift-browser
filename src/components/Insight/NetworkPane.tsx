@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Ban, Braces, Circle, ClipboardCopy, X } from "lucide-react";
 import { t } from "../../i18n";
-import { createTab } from "../../lib/tauriApi";
+import { createTab } from "../../lib/ipcApi";
 import { useSignal } from "./cdp";
 import { CodeView } from "./CodeView";
 import { SourceLink } from "./ConsolePane";
@@ -184,7 +184,7 @@ export function NetworkPane({ session, active }: { session: DevtoolsSession; act
     try {
       host = new URL(r.url).host;
     } catch {
-      /* not a URL */
+      void 0;
     }
     const domainPattern = host ? `*${host}*` : "";
     openMenu(e, [
@@ -333,8 +333,6 @@ export function NetworkPane({ session, active }: { session: DevtoolsSession; act
   );
 }
 
-// ---- one request ----------------------------------------------------------------
-
 function HeaderBlock({ title, headers, raw }: { title: string; headers?: Record<string, string>; raw?: string }) {
   const [showRaw, setShowRaw] = useState(false);
   const entries = Object.entries(headers ?? {}).sort(([a], [b]) => a.localeCompare(b));
@@ -414,7 +412,7 @@ function RequestDetail({ session, request: r, onClose }: { session: DevtoolsSess
   try {
     query = [...new URL(r.url).searchParams];
   } catch {
-    /* not a URL with a query */
+    void 0;
   }
   const hasPayload = query.length > 0 || r.hasPostData || r.postData !== undefined;
   const hasCookies = Boolean(r.requestCookies?.length || headerValue(r.responseHeaders, "set-cookie"));

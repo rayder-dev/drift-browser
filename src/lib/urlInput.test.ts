@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isProbablyUrl, resolveInput, resolveInputToUrl, withDotCom } from "./urlInput";
-import { CustomEngine } from "./tauriApi";
+import { CustomEngine } from "./ipcApi";
 
 const ENGINES: CustomEngine[] = [
   { keyword: "w", label: "Wikipedia", urlTemplate: "https://wiki.test/?q=%s" },
@@ -18,6 +18,20 @@ describe("isProbablyUrl and email addresses", () => {
   });
 });
 
+describe("isProbablyUrl and text that only looks like an address", () => {
+  it("searches for what has no valid host", () => {
+    for (const text of ["?foo.bar", '"hello.world"', "foo(bar).baz", "a..b", "-x.com", "т.е.", "e.g.", "https://", "https:///x.com", "example.com:99999"]) {
+      expect(isProbablyUrl(text), text).toBe(false);
+    }
+  });
+
+  it("still opens real addresses, including other scripts, ports and underscores", () => {
+    for (const text of ["example.com", "пример.рф", "sub.example.co.uk/path?x=1", "example.com:8080", "my_host.example.com", "xn--e1afmkfd.xn--p1ai", "example.com."]) {
+      expect(isProbablyUrl(text), text).toBe(true);
+    }
+  });
+});
+
 describe("resolveInputToUrl with keyword engines", () => {
   it("routes a keyword-prefixed line to that engine", () => {
     expect(resolveInputToUrl("w rust lang", "google", "", ENGINES)).toBe(
@@ -31,8 +45,6 @@ describe("resolveInputToUrl with keyword engines", () => {
     );
   });
 
-  /** A bare keyword is a search for that word — sending an empty query to
-   * another engine would be a dead end. */
   it("treats a keyword with nothing after it as an ordinary search", () => {
     expect(resolveInputToUrl("w", "google", "", ENGINES)).toContain("google.com");
   });
@@ -41,7 +53,6 @@ describe("resolveInputToUrl with keyword engines", () => {
     expect(resolveInputToUrl("q rust", "google", "", ENGINES)).toContain("google.com");
   });
 
-  /** A URL must never be hijacked by a keyword that happens to match. */
   it("still navigates to an address rather than searching", () => {
     expect(resolveInputToUrl("https://example.com/path", "google", "", ENGINES)).toBe(
       "https://example.com/path",
@@ -54,6 +65,19 @@ describe("resolveInputToUrl with keyword engines", () => {
   });
 });
 
+describe("isProbablyUrl on colons", () => {
+  it("does not take a scheme-like word for a host", () => {
+    expect(isProbablyUrl("javascript:document.cookie")).toBe(false);
+    expect(isProbablyUrl("view-source:example.com")).toBe(false);
+    expect(resolveInput("javascript:alert(document.domain)", "google", "").url).toMatch(/^https:\/\/www\.google\./);
+  });
+  it("keeps a port, and takes an IPv6 address in brackets as a local address", () => {
+    expect(isProbablyUrl("example.com:8080/x")).toBe(true);
+    expect(isProbablyUrl("[::1]:3000")).toBe(true);
+    expect(resolveInput("[::1]:3000", "google", "")).toEqual({ url: "http://[::1]:3000", httpFallback: false });
+  });
+});
+
 describe("isProbablyUrl on dotted numbers", () => {
   it("navigates to a real IPv4 address, with or without port and path", () => {
     expect(isProbablyUrl("192.168.1.10")).toBe(true);
@@ -62,8 +86,6 @@ describe("isProbablyUrl on dotted numbers", () => {
     expect(isProbablyUrl("0.0.0.0")).toBe(true);
   });
 
-  /** The reason each octet is range-checked rather than "one to three
-   * digits": a quad that cannot be an address is a thing to look up. */
   it("searches for a dotted number that is not a valid address", () => {
     expect(isProbablyUrl("999.999.999.999")).toBe(false);
     expect(isProbablyUrl("256.1.1.1")).toBe(false);
@@ -76,10 +98,6 @@ describe("isProbablyUrl on dotted numbers", () => {
   });
 });
 
-/** A scheme-less address is tried over HTTPS first, the way Chrome's HTTPS
- * upgrades work — but plenty of sites and nearly every router or dev server
- * only answer plain HTTP, so the caller must be told the https:// was a guess
- * it may fall back from. */
 describe("resolveInput scheme choice", () => {
   it("guesses https for a scheme-less public host and allows falling back", () => {
     expect(resolveInput("example.com", "google", "")).toEqual({
@@ -99,9 +117,6 @@ describe("resolveInput scheme choice", () => {
     });
   });
 
-  /** A LAN address or local dev server essentially never has a trusted
-   * certificate; guessing https there only costs a refused connection or a
-   * 20-second timeout before the error page. */
   it.each([
     "192.168.1.1",
     "10.0.0.138:8080/status",

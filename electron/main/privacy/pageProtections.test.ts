@@ -1,18 +1,30 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { autoplayBlocked, darkWantedForUrl, privacyScript } from "./pageProtections";
+import vm from "node:vm";
+import { autoplayBlocked, privacyScript, webgpuScript } from "./pageProtections";
+
+function hasGpu(script: string, url: string): boolean {
+  class Navigator {}
+  Object.defineProperty(Navigator.prototype, "gpu", { get: () => ({}), configurable: true });
+  const navigator = new Navigator();
+  const u = new URL(url);
+  const context = vm.createContext({ Navigator, navigator, location: { origin: u.origin, hostname: u.hostname } });
+  vm.runInContext(script, context);
+  return vm.runInContext("navigator.gpu !== undefined", context) as boolean;
+}
+
+describe("WebGPU per site", () => {
+  it("is off unless the site was given it", () => {
+    const s = webgpuScript(["https://webgpu.github.io"]);
+    expect(hasGpu(s, "https://webgpu.github.io/webgpu-samples/")).toBe(true);
+    expect(hasGpu(s, "https://www.youtube.com/watch?v=1")).toBe(false);
+    expect(hasGpu(s, "https://www.twitch.tv/")).toBe(false);
+    expect(hasGpu(webgpuScript([]), "https://webgpu.github.io/")).toBe(false);
+  });
+});
 
 const off = { sendGpc: false, sendDnt: false, approximateLocation: false, warnInsecureForms: false };
 const texts = { message: "m", dismiss: "d" };
-
-describe("dark mode", () => {
-  it("is for websites only", () => {
-    expect(darkWantedForUrl(true, "https://example.com/")).toBe(true);
-    expect(darkWantedForUrl(false, "https://example.com/")).toBe(false);
-    expect(darkWantedForUrl(true, "drift-app://app/newtab.html")).toBe(false);
-    expect(darkWantedForUrl(true, "about:blank")).toBe(false);
-  });
-});
 
 describe("autoplay policy", () => {
   it("a site's Allow beats the global block, its Deny beats the global allow", () => {

@@ -4,17 +4,11 @@
   var ranges = [];
   var current = -1;
   var badge = null;
-  // Replaced by the labels `commands/find.rs` passes with each search, in
-  // the browser's interface language.
   var labels = { of: 'of', none: 'No results' };
-  // Past this many, later matches are not counted: "N of 2000" should read
-  // as "a lot" rather than an exact figure at that point anyway.
   var MAX_MATCHES = 2000;
   var painted = typeof Highlight === 'function' && window.CSS && CSS.highlights;
   var styled = false;
 
-  // The colours, as a constructed stylesheet: a page whose CSP forbids
-  // inline styles refuses a <style> element, and does not govern these.
   function ensureStyle() {
     if (styled || !painted) return;
     styled = true;
@@ -29,9 +23,6 @@
   }
 
   function ensureBadge() {
-    // This script runs for every document WebView2 creates, including the
-    // blank placeholder before a real navigation, where there is no
-    // documentElement yet; the next call, on the real document, makes it.
     if (badge && document.documentElement && document.documentElement.contains(badge)) return badge;
     if (!document.documentElement) return null;
     badge = document.createElement('div');
@@ -55,8 +46,6 @@
     badge = null;
   }
 
-  // Text nobody can see is not a match: counting it made "3 of 10" on a page
-  // showing three, and stepping onto one scrolled nowhere.
   function visible(el) {
     if (!el) return false;
     if (el.checkVisibility) return el.checkVisibility({ visibilityProperty: true });
@@ -76,9 +65,6 @@
     if (current >= 0) {
       var range = ranges[current];
       var el = range.startContainer.parentElement;
-      // The element first, which also scrolls any inner scroll box it sits
-      // in; then the window, so the match itself (not the top of a long
-      // paragraph) lands in the middle.
       if (el) el.scrollIntoView({ block: 'nearest' });
       var rect = range.getBoundingClientRect();
       if (rect.top < 0 || rect.bottom > window.innerHeight) {
@@ -97,9 +83,6 @@
     clearMarks();
     if (!document.body || !query) return 0;
     var needle = query.toLowerCase();
-    // Nothing to look for when the page's text, taken as one string, has no
-    // such run: text split by tags is still contiguous here, so this never
-    // rules out a match that the block search below would find.
     var pageText = document.body.textContent || '';
     if (pageText.toLowerCase().indexOf(needle) === -1 && pageText.indexOf(query) === -1) {
       current = -1;
@@ -107,11 +90,6 @@
       return 0;
     }
 
-    // What is looked at per element, once per search: whether it is shown, and
-    // which element is the block its text belongs to. A phrase is matched
-    // across the text nodes of one block, so "hello <b>world</b>" is found by
-    // "hello world"; it is never matched across two blocks (two paragraphs,
-    // two table cells), which no reader would call one phrase.
     var blockCache = new Map();
     function blockOf(el) {
       var known = blockCache.get(el);
@@ -134,7 +112,6 @@
       return { shown: shown, block: blockOf(el) };
     }
 
-    // The text nodes of the block being collected.
     var group = [];
     var groupBlock = null;
 
@@ -152,9 +129,6 @@
         var value = parts[i].textContent;
         joined += value;
         var lower = value.toLowerCase();
-        // Offsets found in the lowercased copy only line up with the original
-        // while lowercasing keeps the length ('İ' does not): otherwise this
-        // block is scanned case-sensitively rather than marked off by one.
         if (lower.length !== value.length) aligned = false;
         lowerJoined += lower;
       }
@@ -163,8 +137,6 @@
       var idx = haystack.indexOf(pin);
       while (idx !== -1 && ranges.length < MAX_MATCHES) {
         var end = idx + pin.length;
-        // The node holding `idx`; the end belongs to the node it finishes
-        // in, not the one that starts right after it.
         var a = 0;
         while (a + 1 < parts.length && starts[a + 1] <= idx) a++;
         var b = a;
@@ -211,5 +183,13 @@
     highlightCurrent();
   }
 
-  window.__driftFind = { search: search, next: next, prev: prev, clear: clearMarks };
+  var api = { search: search, next: next, prev: prev, clear: clearMarks };
+  try {
+    Object.defineProperty(window, "__driftFind", { value: api, writable: false, configurable: false });
+  } catch (e) {
+    try {
+      window.__driftFind = api;
+    } catch (e2) {
+    }
+  }
 })();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { accentAt, localized, themeForColors } from "./themePacks";
-import type { ThemeInfo } from "./tauriApi";
+import type { ThemeInfo } from "./ipcApi";
 
 const forest: ThemeInfo = {
   format: 1,

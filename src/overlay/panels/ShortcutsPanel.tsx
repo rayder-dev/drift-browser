@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Keyboard, RotateCcw } from "lucide-react";
 import { useSettings } from "../../hooks/useSettings";
-import { hideOverlay } from "../../lib/tauriApi";
+import { hideOverlay } from "../../lib/ipcApi";
 import {
   comboFromKeyboardEvent,
   effectiveCombo,
@@ -12,26 +12,11 @@ import {
 import styles from "./ShortcutsPanel.module.css";
 import { t, tn } from "../../i18n";
 
-/**
- * The keyboard shortcuts, as a side panel like the stash list.
- *
- * It was a dialog in the middle of the window that dimmed everything behind
- * it, which is the wrong weight for a reference you glance at and change one
- * row of. As a panel the page stays in view and in reach, and it is opened
- * and dismissed the way the stash list is (see `lib/sidePanel.ts`).
- *
- * Settings are read and written from here directly. This is the overlay's own
- * document, so the chrome's state is out of reach; `useSettings` keeps this
- * copy in step through the same `settings-changed` broadcast the chrome uses.
- */
 export function ShortcutsPanel() {
   const { settings, patch } = useSettings();
   const [recordingId, setRecordingId] = useState<string | null>(null);
   const [conflictMessage, setConflictMessage] = useState<string | null>(null);
 
-  // Captures the next Ctrl(+Shift)+key combo while a row is "recording", ahead
-  // of anything else listening: without stopPropagation, recording a new
-  // combo for "print" would also run whatever Ctrl+P already did.
   useEffect(() => {
     if (recordingId === null) return;
     const id = recordingId;
@@ -42,8 +27,6 @@ export function ShortcutsPanel() {
         setRecordingId(null);
         return;
       }
-      // A bare modifier, or a key outside the recordable set, is not a combo
-      // yet: keep waiting rather than treating it as "no combo chosen".
       const combo = comboFromKeyboardEvent(e);
       if (!combo) return;
       if (isReservedCombo(combo)) {
@@ -65,8 +48,6 @@ export function ShortcutsPanel() {
     return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [recordingId, settings.customShortcuts, patch]);
 
-  // Escape closes the panel, unless it is being used to cancel a recording
-  // (the handler above takes that one first).
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape" && recordingId === null) void hideOverlay();

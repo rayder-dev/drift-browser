@@ -8,29 +8,18 @@ interface SplitDividerProps {
   contentWidth: number;
   contentHeight: number;
   onChange: (value: number) => void;
+  onDragChange?: (active: boolean) => void;
 }
 
 const HIT_SIZE_PX = 8;
 
-export function SplitDivider({ spec, value, contentWidth, contentHeight, onChange }: SplitDividerProps) {
-  // The `window` listeners a drag registers below are normally cleaned up by
-  // their own `handleUp`, on the pointerup that ends the gesture. But this
-  // divider can be unmounted mid-drag — switching to a layout with fewer
-  // dividers, or starting a tab drag, both remove it from the tree (see
-  // App.tsx's `layout !== "1x1" && !draggedSource` guard) — and nothing
-  // about that fires a pointerup. Without this effect's cleanup, the stale
-  // `handleMove`/`handleUp` closures (holding this render's `spec`/
-  // `contentWidth`/`contentHeight`/`onChange`) stayed registered on `window`
-  // and kept calling `onChange` against a divider that no longer exists
-  // until the same physical pointer was eventually released.
+export function SplitDivider({ spec, value, contentWidth, contentHeight, onChange, onDragChange }: SplitDividerProps) {
+  const onDragChangeRef = useRef(onDragChange);
+  onDragChangeRef.current = onDragChange;
   const activeDragRef = useRef<{ move: (ev: PointerEvent) => void; up: () => void } | null>(null);
   useEffect(() => {
     return () => {
-      const active = activeDragRef.current;
-      if (!active) return;
-      window.removeEventListener("pointermove", active.move);
-      window.removeEventListener("pointerup", active.up);
-      activeDragRef.current = null;
+      activeDragRef.current?.up();
     };
   }, []);
 
@@ -41,6 +30,10 @@ export function SplitDivider({ spec, value, contentWidth, contentHeight, onChang
     el.setPointerCapture(e.pointerId);
 
     function handleMove(ev: PointerEvent) {
+      if (ev.buttons === 0) {
+        handleUp();
+        return;
+      }
       const rect = el.offsetParent?.getBoundingClientRect();
       if (!rect) return;
       const frac =
@@ -50,13 +43,21 @@ export function SplitDivider({ spec, value, contentWidth, contentHeight, onChang
       onChange(Math.min(spec.max, Math.max(spec.min, frac)));
     }
     function handleUp() {
+      window.removeEventListener("pointerrawupdate", handleMove as EventListener);
       window.removeEventListener("pointermove", handleMove);
       window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener("pointercancel", handleUp);
+      window.removeEventListener("blur", handleUp);
       activeDragRef.current = null;
+      onDragChangeRef.current?.(false);
     }
     activeDragRef.current = { move: handleMove, up: handleUp };
+    onDragChangeRef.current?.(true);
+    window.addEventListener("pointerrawupdate", handleMove as EventListener);
     window.addEventListener("pointermove", handleMove);
     window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleUp);
+    window.addEventListener("blur", handleUp);
   }
 
   const style: CSSProperties =

@@ -11,25 +11,12 @@ import {
   MousePointerClick,
   RotateCw,
   Shield,
-  Sun,
   Volume2,
   VolumeX,
 } from "lucide-react";
-import type { Settings } from "../../lib/tauriApi";
+import type { Settings } from "../../lib/ipcApi";
 import styles from "./SettingPreview.module.css";
 
-/**
- * Small pictures next to the settings that change something you can see.
- *
- * Each one is drawn from the setting's *current* value rather than being a
- * fixed illustration, so flipping a switch or dragging a slider changes the
- * picture right there — the switch says what it does by doing it. Purely
- * decorative for assistive technology: the label and its hint already say
- * it in words.
- *
- * Drawn with the theme's own variables, so the miniature browser is the
- * browser in the colours actually in use.
- */
 export type PreviewKind =
   | "showFullUrl"
   | "selectUrlOnClick"
@@ -59,8 +46,6 @@ export type PreviewKind =
   | "suspendTabs"
   | "suspendAfter"
   | "suspendMemoryPressure"
-  | "forceDark"
-  | "forceDarkSchedule"
   | "minimumFontSize"
   | "defaultZoom"
   | "httpsOnly"
@@ -71,8 +56,6 @@ export type PreviewKind =
 
 export function SettingPreview({ kind, settings }: { kind: PreviewKind; settings: Settings }) {
   return (
-    // The tab shape in use, on the root: every miniature tab in every
-    // picture takes the outline the real strip has right now.
     <span className={styles.frame} data-shape={settings.tabShape ?? "rounded"} aria-hidden>
       {render(kind, settings)}
     </span>
@@ -81,7 +64,6 @@ export function SettingPreview({ kind, settings }: { kind: PreviewKind; settings
 
 function render(kind: PreviewKind, s: Settings): ReactNode {
   switch (kind) {
-    // ---- the chrome ------------------------------------------------------
     case "showFullUrl":
       return (
         <MiniBrowser
@@ -108,7 +90,6 @@ function render(kind: PreviewKind, s: Settings): ReactNode {
     case "sidebarWidth":
       return <MiniBrowser s={s} focus="tabs" />;
 
-    // ---- the strip -------------------------------------------------------
     case "tabCloseButton":
     case "tabShape":
       return <MiniStrip s={s} tabs={["A", "B", "C"]} active={1} />;
@@ -136,7 +117,6 @@ function render(kind: PreviewKind, s: Settings): ReactNode {
     case "closeWindowOnLastTab":
       return <LastTab closesWindow={s.closeWindowOnLastTab} />;
 
-    // ---- previews --------------------------------------------------------
     case "previews":
     case "previewWidth":
     case "previewUrl":
@@ -146,7 +126,6 @@ function render(kind: PreviewKind, s: Settings): ReactNode {
     case "autoRefreshPreviews":
       return <TabPreview s={s} focus={kind} />;
 
-    // ---- suspension ------------------------------------------------------
     case "suspendTabs":
       return <Suspended on={s.suspendInactiveTabs} />;
     case "suspendAfter":
@@ -154,15 +133,9 @@ function render(kind: PreviewKind, s: Settings): ReactNode {
     case "suspendMemoryPressure":
       return <Suspended on={s.suspendUnderMemoryPressure} pressure />;
 
-    // ---- pages -----------------------------------------------------------
-    case "forceDark":
-      return <MiniPage dark={s.forceDarkWebContent} />;
-    case "forceDarkSchedule":
-      return <DaySchedule on={s.forceDarkFollowsTheme} />;
     case "minimumFontSize":
       return <FontFloor size={s.minimumFontSize} />;
     case "defaultZoom":
-      // Stored as a factor (1.0 = 100%).
       return <MiniPage zoom={Math.round(s.defaultZoom * 100)} />;
     case "phishing":
       return <Phishing on={s.phishingProtectionEnabled} />;
@@ -174,8 +147,6 @@ function render(kind: PreviewKind, s: Settings): ReactNode {
       return <MiniPage ads={!s.adblockEnabled} badge={s.adblockEnabled ? <Shield size={9} /> : null} />;
   }
 }
-
-// ---- a miniature browser window ----------------------------------------
 
 type BrowserFocus = "address" | "bookmarks" | "toolbar" | "home" | "downloads" | "tabs";
 
@@ -195,7 +166,6 @@ function MiniBrowser({
   insecure?: boolean;
 }) {
   const vertical = s.tabLayout === "vertical";
-  // The sidebar's share of a 1000px-wide window, drawn to scale.
   const sidebar = Math.round((s.sidebarWidth / 1000) * 132);
   const ring = (part: BrowserFocus) => (focus === part ? styles.focus : "");
 
@@ -277,8 +247,6 @@ function PageLines() {
   );
 }
 
-// ---- the tab strip on its own --------------------------------------------
-
 function MiniStrip({
   s,
   tabs,
@@ -290,7 +258,6 @@ function MiniStrip({
   tabs: string[];
   active: number;
   fresh?: number;
-  /** A minimum tab width in real pixels, drawn to scale (an 800px strip). */
   width?: number;
 }) {
   const scaled = width ? Math.max(8, Math.round((width / 800) * 132)) : undefined;
@@ -316,8 +283,6 @@ function MiniStrip({
 }
 
 function CtrlTabOrder({ recent }: { recent: boolean }) {
-  // Tabs A..D with B in front; C was used before it, then A. Ctrl+Tab goes
-  // either along the strip or back through that history.
   const order = recent ? ["2", "", "1", "3"] : ["", "", "1", "2"];
   return (
     <span className={styles.strip}>
@@ -365,10 +330,7 @@ function LastTab({ closesWindow }: { closesWindow: boolean }) {
   );
 }
 
-// ---- tab previews --------------------------------------------------------
-
 function TabPreview({ s, focus }: { s: Settings; focus: PreviewKind }) {
-  // 160..420px of preview, drawn to scale.
   const width = Math.round(40 + ((s.previewWidth - 160) / 260) * 80);
   return (
     <span className={styles.previewWrap}>
@@ -385,8 +347,6 @@ function TabPreview({ s, focus }: { s: Settings; focus: PreviewKind }) {
       </span>
       {s.previewsEnabled && (
         <span
-          // Keyed on the speed so a changed value restarts the animation
-          // and plays at the new pace.
           key={s.previewAnimationSpeedMs}
           className={`${styles.card} ${focus === "previewSpeed" ? styles.cardAnimated : ""} ${
             focus === "previewWidth" ? styles.focus : ""
@@ -411,8 +371,6 @@ function TabPreview({ s, focus }: { s: Settings; focus: PreviewKind }) {
     </span>
   );
 }
-
-// ---- suspension ----------------------------------------------------------
 
 function Suspended({ on, minutes, pressure }: { on: boolean; minutes?: number; pressure?: boolean }) {
   return (
@@ -444,8 +402,6 @@ function Suspended({ on, minutes, pressure }: { on: boolean; minutes?: number; p
     </span>
   );
 }
-
-// ---- pages ---------------------------------------------------------------
 
 function MiniPage({
   dark = false,
@@ -484,22 +440,8 @@ function MiniPage({
   );
 }
 
-function DaySchedule({ on }: { on: boolean }) {
-  return (
-    <span className={styles.row}>
-      <span className={styles.sitePage}>
-        <Sun size={10} className={styles.sun} />
-      </span>
-      <span className={styles.arrow}>→</span>
-      <span className={`${styles.sitePage} ${on ? styles.sitePageDark : ""}`}>
-        <Moon size={10} className={on ? styles.accentIcon : styles.mutedIcon} />
-      </span>
-    </span>
-  );
-}
 
 function FontFloor({ size }: { size: number }) {
-  // A page asking for 6px text, and what the floor turns it into.
   const shown = Math.max(6, size);
   return (
     <span className={styles.sitePage}>

@@ -1,11 +1,3 @@
-// Gives the engine's executable the browser's name and icon, for runs from source on Windows.
-//
-// Windows Task Manager names a process after the file description inside its executable, and groups
-// the engine's helper processes (renderers, GPU, network) under the main one by that name. Out of the
-// box that says "Electron" next to the engine's own icon. A packaged build gets the right strings from
-// the packager; this does the same for `npm run electron:start`, once per engine version, by editing
-// the resources of node_modules/electron/dist/electron.exe (undone by reinstalling the package).
-//   node scripts/brand-electron.mjs
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
@@ -23,7 +15,8 @@ export async function brandElectron() {
   const icon = path.join(root, "electron", "assets", "icons", "drift.ico");
   const stamp = `${version}:${fs.statSync(icon).size}`;
   if (fs.existsSync(marker) && fs.readFileSync(marker, "utf8") === stamp) return "already branded";
-  const { rcedit } = await import("rcedit");
+  const mod = await import("rcedit");
+  const rcedit = mod.default?.rcedit ?? mod.default ?? mod.rcedit;
   await rcedit(exe, {
     icon,
     "version-string": {
@@ -39,7 +32,21 @@ export async function brandElectron() {
   return "branded";
 }
 
-// Run directly.
+export function driftExecutable() {
+  const exe = require("electron");
+  if (process.platform !== "win32") return exe;
+  const link = path.join(path.dirname(exe), "Drift.exe");
+  try {
+    if (!fs.existsSync(link) || fs.statSync(link).ino !== fs.statSync(exe).ino) {
+      fs.rmSync(link, { force: true });
+      fs.linkSync(exe, link);
+    }
+  } catch {
+    if (!fs.existsSync(link)) return exe;
+  }
+  return link;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   brandElectron().then(
     (r) => console.log(`electron executable: ${r}`),

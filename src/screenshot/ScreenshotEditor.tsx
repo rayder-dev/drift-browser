@@ -11,7 +11,7 @@ import {
   Undo2,
 } from "lucide-react";
 import { useTheme } from "../hooks/useTheme";
-import { saveScreenshot, takePendingScreenshot } from "../lib/tauriApi";
+import { saveScreenshot, takePendingScreenshot } from "../lib/ipcApi";
 import styles from "./ScreenshotEditor.module.css";
 import { useDialogs } from "../components/Modal/useDialogs";
 import { t } from "../i18n";
@@ -27,10 +27,17 @@ interface DrawOp {
 
 const COLORS = ["#ef4b4b", "#f59e0b", "#22c55e", "#5b8cff", "#ffffff", "#111827"];
 
-// Conservative canvas backend limits (Chromium: ~16384px per side, ~268M px
-// total) — a full-page capture of a very long page can exceed these.
 const MAX_CANVAS_DIMENSION_PX = 16384;
 const MAX_CANVAS_AREA_PX = 268_000_000;
+
+function fitScale(width: number, height: number): number {
+  return Math.min(
+    1,
+    MAX_CANVAS_DIMENSION_PX / width,
+    MAX_CANVAS_DIMENSION_PX / height,
+    Math.sqrt(MAX_CANVAS_AREA_PX / (width * height)),
+  );
+}
 
 function distance(a: { x: number; y: number }, b: { x: number; y: number }) {
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -88,11 +95,6 @@ function drawOp(ctx: CanvasRenderingContext2D, op: DrawOp) {
   }
 }
 
-// Full-page/area screenshot editor — opened as a tab (browser://screenshot)
-// right after a capture; picks up the just-captured image via
-// takePendingScreenshot() rather than being passed it directly (a
-// multi-megabyte data URL has nowhere reasonable to go through a tab's own
-// creation URL). See src-tauri/src/commands/screenshot.rs.
 export function ScreenshotEditor() {
   useTheme();
   const dialogs = useDialogs();
@@ -127,40 +129,27 @@ export function ScreenshotEditor() {
   const draggingRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
-    void takePendingScreenshot().then((dataUrl) => {
-      if (!dataUrl) {
-        setLoaded(true);
-        return;
-      }
-      const img = new Image();
-      img.onload = () => {
-        setImage(img);
-        setLoaded(true);
-      };
-      img.src = dataUrl;
-    });
+    void takePendingScreenshot()
+      .then((dataUrl) => {
+        if (!dataUrl) {
+          setLoaded(true);
+          return;
+        }
+        const img = new Image();
+        img.onload = () => {
+          setImage(img);
+          setLoaded(true);
+        };
+        img.onerror = () => setLoaded(true);
+        img.src = dataUrl;
+      })
+      .catch(() => setLoaded(true));
   }, []);
 
-  // Paints the base (photographic) canvas once per image/crop, and the
-  // overlay (annotations) canvas on every ops/draft/crop-selection change —
-  // kept separate so redrawing an in-progress pen stroke every pointermove
-  // never has to re-decode/re-draw the (potentially large) screenshot itself.
   useEffect(() => {
     const canvas = baseCanvasRef.current;
     if (!canvas || !image) return;
-    // A full-page capture can be taller than a canvas backend will actually
-    // allocate (Chromium: ~16384px per side, ~268M px total) — past that,
-    // `drawImage`/`toDataURL` silently no-op or throw, leaving a blank
-    // canvas and a broken Save/Copy with nothing telling the user why.
-    // Downscaling to fit is transparent to the rest of this component: every
-    // pointer coordinate is already mapped through `canvas.width / rect.width`
-    // (see `toCanvasPoint` below), not an assumed 1:1 pixel size.
-    const scale = Math.min(
-      1,
-      MAX_CANVAS_DIMENSION_PX / image.width,
-      MAX_CANVAS_DIMENSION_PX / image.height,
-      Math.sqrt(MAX_CANVAS_AREA_PX / (image.width * image.height)),
-    );
+    const scale = fitScale(image.width, image.height);
     canvas.width = Math.max(1, Math.round(image.width * scale));
     canvas.height = Math.max(1, Math.round(image.height * scale));
     const ctx = canvas.getContext("2d");
@@ -214,8 +203,6 @@ export function ScreenshotEditor() {
       return;
     }
     if (tool === "text") {
-      // Asked in the page's own dialog, not with `prompt()` — see useDialogs.
-      // No drag for this tool: the pointer comes up while the dialog is open.
       draggingRef.current = null;
       const textColor = color;
       void dialogs.prompt(t("Text to add")).then((text) => {
@@ -265,17 +252,11 @@ export function ScreenshotEditor() {
       setCropRect(null);
       return;
     }
-    // Whole pixels, and inside the picture.
-    //
-    // The rectangle is in canvas coordinates derived from pointer positions
-    // scaled by the element's own size, so on any display running above
-    // 100% its edges are fractional — and a fractional source rectangle
-    // makes `drawImage` resample rather than cut, which is why a crop came
-    // back slightly softer than the screenshot it came from.
-    const x = Math.max(0, Math.round(cropRect.x));
-    const y = Math.max(0, Math.round(cropRect.y));
-    const w = Math.min(Math.round(cropRect.w), image.width - x);
-    const h = Math.min(Math.round(cropRect.h), image.height - y);
+    const scale = fitScale(image.width, image.height);
+    const x = Math.max(0, Math.round(cropRect.x / scale));
+    const y = Math.max(0, Math.round(cropRect.y / scale));
+    const w = Math.min(Math.round(cropRect.w / scale), image.width - x);
+    const h = Math.min(Math.round(cropRect.h / scale), image.height - y);
     if (w < 1 || h < 1) {
       setCropRect(null);
       return;
@@ -290,16 +271,12 @@ export function ScreenshotEditor() {
       const next = new Image();
       next.onload = () => {
         setImage(next);
-        // Annotations move with the picture rather than being thrown away.
-        // Drawing first and cropping to the part that matters afterwards is
-        // an ordinary way to work, and this used to answer it by silently
-        // deleting every arrow, box and caption — with nothing to undo,
-        // since `undo` pops the very list that was just emptied. Anything
-        // that was outside the crop simply lands outside the new canvas.
+        const nextScale = fitScale(w, h);
+        const ratio = nextScale / scale;
         setOps((prev) =>
           prev.map((op) => ({
             ...op,
-            points: op.points.map((p) => ({ x: p.x - x, y: p.y - y })),
+            points: op.points.map((p) => ({ x: (p.x - x * scale) * ratio, y: (p.y - y * scale) * ratio })),
           })),
         );
         setCropRect(null);
@@ -309,8 +286,6 @@ export function ScreenshotEditor() {
     }
   }
 
-  // Flattens the base image + every annotation into one canvas — used by
-  // both Save and Copy so neither has to duplicate the drawing logic.
   function flatten(): string | null {
     const base = baseCanvasRef.current;
     if (!base) return null;
@@ -327,7 +302,6 @@ export function ScreenshotEditor() {
   async function handleSave() {
     const dataUrl = flatten();
     if (!dataUrl) return;
-    // `null` for a failed write, which used to pass without a word.
     const didSave = await saveScreenshot(dataUrl).catch(() => null);
     if (didSave === null) flashSavedMessage(t("Couldn’t save the screenshot"), 3000);
     else if (didSave) flashSavedMessage(t("Saved"), 2000);
@@ -339,11 +313,6 @@ export function ScreenshotEditor() {
     if (!dataUrl) return;
     try {
       const blob = await (await fetch(dataUrl)).blob();
-      // Clipboard image writes are a standard Web API — no Tauri/Rust
-      // plumbing needed, since the annotated image already exists as a
-      // canvas right here. Requires a secure context + user gesture, both
-      // satisfied by this being a direct click handler in the app's own
-      // chrome-adjacent document.
       await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
       flashSavedMessage(t("Copied"), 2000);
     } catch {

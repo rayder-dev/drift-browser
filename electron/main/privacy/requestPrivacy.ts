@@ -4,10 +4,6 @@ import { hostMatchesList } from "../lib/urlPolicy";
 import type { Settings } from "../settings/settings";
 import { debrandClientHint, debrandUserAgent, isHumanCheckHost, originOfUrl, sameSiteHosts, siteUserAgent, stripTrackingParams } from "./urlRules";
 
-// What the privacy settings do to requests. Port of the request half of
-// src-tauri/src/adblock/webview_filter.rs (HTTPS-only, user agent, Do-Not-Track signals, Turbo mode,
-// third-party cookies, referrer trimming) and of strip_tracking_params in privacy.rs.
-
 const hostOf = (url: string): string | null => {
   try {
     return new URL(url).hostname.toLowerCase();
@@ -16,15 +12,14 @@ const hostOf = (url: string): string | null => {
   }
 };
 
-/** This computer is never upgraded to https: a local server has no certificate to offer. */
-const isLoopback = (host: string) => host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+const isLoopback = (host: string) =>
+  host === "localhost" || host.endsWith(".localhost") || /^127\.\d+\.\d+\.\d+$/.test(host) || host === "[::1]" || host === "::1" ||
+  /^(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+)$/.test(host);
 
-/** The user agent of this browser: the engine's own, with Drift in the place of the app tokens. */
 export function drivenUserAgent(engineUserAgent: string): string {
   return debrandUserAgent(engineUserAgent, app.getVersion(), app.getName());
 }
 
-/** The script that puts "Drift" among the brands a page reads from `navigator.userAgentData`. */
 export function brandsScript(version: string): string {
   const major = version.split(".")[0] || "0";
   return `(function () {
@@ -74,7 +69,29 @@ export function brandsScript(version: string): string {
 })();`;
 }
 
-/** Adds the privacy rules to a request pipeline. `settings` is read on every request, so changes apply at once. */
+export function siteUserAgentScript(rules: Record<string, string>): string | null {
+  const list = Object.entries(rules)
+    .map(([host, ua]) => [host.replace(/^www\./, "").toLowerCase(), ua] as const)
+    .filter(([host, ua]) => host !== "" && ua !== "");
+  if (list.length === 0) return null;
+  return `(function () {
+  var rules = ${JSON.stringify(list)};
+  var h = location.hostname.toLowerCase().replace(/^www\\./, "");
+  var ua = null;
+  for (var i = 0; i < rules.length; i++) {
+    var r = rules[i][0];
+    if (h === r || h.slice(-r.length - 1) === "." + r) { ua = rules[i][1]; break; }
+  }
+  if (ua === null) return;
+  var appVersion = ua.indexOf("Mozilla/") === 0 ? ua.slice("Mozilla/".length) : ua;
+  function define(name, value) {
+    try { Object.defineProperty(Navigator.prototype, name, { get: function () { return value; }, configurable: true, enumerable: true }); } catch (e) {}
+  }
+  define("userAgent", ua);
+  define("appVersion", appVersion);
+})();`;
+}
+
 export function installRequestPrivacy(pipeline: RequestPipeline, settings: () => Settings): void {
   pipeline.onBeforeRequest((req) => {
     const s = settings();
@@ -82,16 +99,13 @@ export function installRequestPrivacy(pipeline: RequestPipeline, settings: () =>
     const host = hostOf(req.url);
     if (!host) return undefined;
 
-    // HTTPS-only: a plain-http address is tried as https unless the site was excepted.
     if (s.httpsOnlyMode && req.url.startsWith("http://") && !isLoopback(host) && !hostMatchesList(s.httpsOnlyAllowlist, host)) {
       return { redirectURL: `https://${req.url.slice("http://".length)}` };
     }
-    // Tracking parameters are cut from an address the person navigates to.
     if (s.stripTrackingParams && req.isMainFrame && req.method === "GET") {
       const clean = stripTrackingParams(req.url);
       if (clean) return { redirectURL: clean };
     }
-    // Turbo mode: pictures are not loaded at all.
     if (s.turboMode && req.resourceType === "image") return { cancel: true };
     return undefined;
   });
@@ -105,14 +119,12 @@ export function installRequestPrivacy(pipeline: RequestPipeline, settings: () =>
 
     if (s.sendGpc) setHeader(headers, "Sec-GPC", "1");
     if (s.sendDnt) setHeader(headers, "DNT", "1");
-    for (const name of ["Sec-CH-UA", "Sec-CH-UA-Full-Version-List"]) {
+    for (const [name, version] of [["Sec-CH-UA", app.getVersion().split(".")[0] || "0"], ["Sec-CH-UA-Full-Version-List", app.getVersion()]] as const) {
       const k = headerKey(headers, name);
-      if (k && headers[k]) headers[k] = debrandClientHint(headers[k], app.getVersion().split(".")[0] || "0");
+      if (k && headers[k]) headers[k] = debrandClientHint(headers[k], version);
     }
     if (s.turboMode) setHeader(headers, "Save-Data", "on");
 
-    // A request to another site than the page's own: no cookies of ours go with it, and the page's
-    // full address is not given away as the referrer.
     if (!req.isMainFrame) {
       const docHost = hostOf(req.documentUrl);
       const reqHost = hostOf(req.url);
@@ -120,7 +132,7 @@ export function installRequestPrivacy(pipeline: RequestPipeline, settings: () =>
         if (s.blockThirdPartyCookies) removeHeader(headers, "Cookie");
         if (s.referrerProtectionEnabled && !hostMatchesList(s.referrerProtectionAllowlist, docHost)) {
           const origin = originOfUrl(req.documentUrl);
-          if (origin) setHeader(headers, "Referer", origin);
+          if (origin && headerKey(headers, "Referer")) setHeader(headers, "Referer", origin);
         }
       }
     }

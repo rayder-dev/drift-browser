@@ -3,16 +3,7 @@ import path from "node:path";
 import { isPlainFileName } from "../lib/safeName";
 import { sniffImage } from "../images/images";
 
-// Port of src-tauri/src/themes.rs: themes that come from outside the browser. A theme is a folder with a
-// theme.json (colours, name, description), a scene.svg drawn behind the New Tab page and an optional
-// picture for the card. It is somebody else's file, so nothing in it is trusted to be what it says: the
-// manifest is checked field by field, file names must be plain names, the scene is refused if it asks
-// for script or the network, and every size and the number of themes are capped.
-// Installed themes live in <profile>/themes/<id>/; the list is whatever valid themes are in that folder.
-
-/** A scene is a drawing, not a video. */
 export const MAX_SCENE_BYTES = 3 * 1024 * 1024;
-/** The preview picture is only ever a card thumbnail. */
 export const MAX_PREVIEW_BYTES = 8 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 64 * 1024;
 const MAX_INSTALLED = 40;
@@ -26,11 +17,9 @@ export interface ThemeManifest {
   id: string;
   name: Localized;
   description: Localized;
-  /** What the engine's own controls are drawn in. */
   mode: "dark" | "light";
   palette: { panel: string; text: string; accent: string };
   accentByTime: { from: string; to: string; accent: string }[];
-  /** What moves in the scene, for the card. */
   motion: Localized[];
   scene?: string | null;
   wallpaper?: string | null;
@@ -42,7 +31,6 @@ export const isThemeId = (id: string): boolean => /^[a-z0-9][a-z0-9-]{0,39}$/.te
 // eslint-disable-next-line no-control-regex
 const textOk = (t: unknown, max: number): t is string => typeof t === "string" && t.trim() !== "" && Array.from(t).length <= max && !/[\u0000-\u001f\u007f-\u009f]/.test(t);
 
-/** Reads a parsed theme.json into a manifest, or throws with the reason in words the person can read. */
 export function parseManifest(raw: unknown): ThemeManifest {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("theme.json is not valid: expected an object");
   const o = raw as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -72,6 +60,12 @@ export function parseManifest(raw: unknown): ThemeManifest {
   for (const file of [o.scene, o.wallpaper]) {
     if (file !== undefined && file !== null && (typeof file !== "string" || !isPlainFileName(file))) throw new Error(`"${String(file)}" is not a plain file name.`);
   }
+  for (const file of [o.scene, o.wallpaper]) {
+    if (typeof file === "string" && file.toLowerCase() === "theme.json") throw new Error("A theme's picture cannot be called theme.json.");
+  }
+  if (typeof o.scene === "string" && typeof o.wallpaper === "string" && o.scene.toLowerCase() === o.wallpaper.toLowerCase()) {
+    throw new Error("A theme's scene and wallpaper must be different files.");
+  }
   return {
     format: 1,
     id: o.id,
@@ -92,11 +86,9 @@ const FORBIDDEN = [
   "url(http", 'url("http', "url('http", "url(//", "url(file",
 ];
 
-/** Whether an SVG may be installed: no script, no foreign content, nothing that reaches the network or the disk. */
 export function svgIsSafe(text: string): boolean {
   const lower = text.toLowerCase();
   if (!lower.includes("<svg")) return false;
-  // An event handler is an attribute: "on…=" after whitespace or a quote.
   const handler = /(?:^|[\s"'])on[a-z]+\s*=/.test(lower);
   return !handler && !FORBIDDEN.some((bad) => lower.includes(bad));
 }
@@ -132,7 +124,6 @@ export class ThemesStore {
     return isThemeId(id) ? path.join(this.dir, id) : null;
   }
 
-  /** Every installed theme that is still valid, by id; a folder edited into something invalid is skipped. */
   list(): ThemeManifest[] {
     let names: fs.Dirent[];
     try {
@@ -147,7 +138,7 @@ export class ThemesStore {
         const m = readManifestFile(path.join(this.dir, e.name));
         if (m.id === e.name) found.push(m);
       } catch {
-        /* not a theme */
+        void 0;
       }
     }
     return found.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -157,7 +148,6 @@ export class ThemesStore {
     return this.list().find((m) => m.id === id);
   }
 
-  /** Checks the folder `source` and copies its theme in, replacing an installed theme of the same id. */
   install(source: string): ThemeManifest {
     let manifest: ThemeManifest;
     try {
@@ -180,7 +170,6 @@ export class ThemesStore {
     if (!target) throw new Error("That theme's id cannot be used.");
     if (!fs.existsSync(target) && this.list().length >= MAX_INSTALLED) throw new Error(`Only ${MAX_INSTALLED} themes can be installed; remove one first.`);
 
-    // Built beside the target and moved into place: an interruption leaves the old theme or the new one, never half of each.
     const staging = path.join(this.dir, `.${manifest.id}.new`);
     fs.rmSync(staging, { recursive: true, force: true });
     fs.mkdirSync(staging, { recursive: true });
@@ -208,7 +197,6 @@ export class ThemesStore {
     }
   }
 
-  /** The scene as a data URL, checked again on the way out: the file sits in a folder other programs can write to. */
   sceneDataUrl(id: string): string | null {
     const m = this.get(id);
     const dir = this.themeDir(id);
@@ -221,7 +209,6 @@ export class ThemesStore {
     }
   }
 
-  /** The card's picture: the wallpaper if the theme has one, else the scene. */
   previewDataUrl(id: string): string | null {
     const m = this.get(id);
     const dir = this.themeDir(id);

@@ -77,13 +77,13 @@ describe("merge", () => {
 });
 
 describe("tombstones", () => {
-  it("are derived from what was published and is gone now, but not from history trimmed by the limit", () => {
+  it("are derived from what was published and is gone now, the oldest visits included (there is no history limit)", () => {
     const published = snap({ bookmarks: [bm("a", "https://a", 1), bm("b", "https://b", 1)], folders: [folder("f", "F", 1)], history: [visit("https://old", 1), visit("https://gone", 50), visit("https://kept", 60)] });
     const current = snap({ bookmarks: [bm("b", "https://b", 1)], history: [visit("https://early", 5), visit("https://kept", 60)] });
     const t = deriveTombstones(published, current, NOW);
     expect(Object.keys(t.bookmarks)).toEqual(["a"]);
     expect(Object.keys(t.folders)).toEqual(["f"]);
-    expect(Object.keys(t.history)).toEqual(["https://gone\t50"]);
+    expect(Object.keys(t.history).sort()).toEqual(["https://gone\t50", "https://old\t1"]);
   });
   it("are pruned after ninety days", () => {
     const t = { ...emptyTombstones(), bookmarks: { old: NOW - TOMBSTONE_TTL_MS - 1, fresh: NOW - DAY } };
@@ -121,6 +121,14 @@ describe("hidden records", () => {
   });
 });
 
+describe("a hidden bookmark and an ordinary one of the same page", () => {
+  it("stay two, and the hidden one stays hidden in its folder", () => {
+    const out = mergedOf({ bookmarks: [bm("h", "https://same.test/", 1, { hidden: true, folderId: "p" }), bm("v", "https://same.test", 5)] }, []);
+    expect(out.bookmarks.find((b) => b.id === "h")).toMatchObject({ hidden: true, folderId: "p" });
+    expect(out.bookmarks.find((b) => b.id === "v")?.hidden).toBe(false);
+  });
+});
+
 describe("two devices through one folder", () => {
   function device(folderPath: string, passphrase: string, bookmarks: Bookmark[], history: HistoryEntry[] = []) {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "drift-dev-"));
@@ -154,13 +162,11 @@ describe("two devices through one folder", () => {
     expect(a.store.bookmarks.map((x) => x.id).sort()).toEqual(["a", "b"]);
     expect(ra.bookmarksAdded).toBe(1);
 
-    // A deletes bookmark b; after both sync again it is gone from B too.
     a.store.bookmarks = a.store.bookmarks.filter((x) => x.id !== "b");
     await runSync(a.state, a.deps);
     await runSync(b.state, b.deps);
     expect(b.store.bookmarks.map((x) => x.id)).toEqual(["a"]);
 
-    // A file nobody can read is counted, not fatal.
     fs.writeFileSync(path.join(syncDir(shared), "stranger.dsync"), "not json");
     expect((await runSync(a.state, a.deps)).unreadable).toBe(1);
   });

@@ -9,8 +9,6 @@
 .header {
   width: min(980px, 100%);
   display: flex;
-  /* Same as the History header: buttons drop to a second line in a narrow
-     window rather than running off the edge. */
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
@@ -82,10 +80,6 @@
   opacity: 0.4;
   cursor: default;
 }
-
-/* --- The Import menu --------------------------------------------------
-   Anchored to its button. Every way of getting bookmarks in lives here, so
-   the page itself carries nothing about importing until asked. */
 
 .importMenu {
   position: relative;
@@ -204,10 +198,6 @@
   text-overflow: ellipsis;
 }
 
-/* Every row's controls, in one block at the right edge. Fixed at the width
-   of the widest thing in it so the folder pickers line up in a column down
-   the page — they used to start wherever the URL before them ran out, which
-   read as a scatter rather than a column of controls. */
 .rowActions {
   display: flex;
   align-items: center;
@@ -239,9 +229,6 @@
   color: var(--on-accent);
 }
 
-/* Same shape and reveal as .remove — they sit together and read as one
-   pair. The colour is where they part: hiding is reversible, so it takes
-   the accent rather than the destructive red. */
 .hide {
   display: flex;
   align-items: center;
@@ -267,11 +254,6 @@
   color: var(--on-accent);
 }
 
-/* --- Two columns ------------------------------------------------------
-   Folders on the left, whatever they hold on the right. They used to be
-   rows in the same list as the site groups, which made a folder look like
-   just another group and left nowhere obvious to make one. */
-
 .layout {
   width: min(980px, 100%);
   display: flex;
@@ -289,12 +271,6 @@
   gap: 2px;
 }
 
-/* The one heading, and the "+" that shares its line. The rule above is what
-   separates the two fixed views from the folder list the user builds — a
-   colour or a box would be more furniture than a four-row sidebar can carry.
-
-   The heading row is `align-items: end` so the small square button sits on
-   the same baseline as the uppercase label rather than floating above it. */
 .sidebarSection {
   display: flex;
   align-items: end;
@@ -314,10 +290,6 @@
   color: var(--text-tertiary);
 }
 
-/* Deliberately quiet until reached for: making a folder is a thing people do
-   rarely, and the dashed full-width button this replaced took a whole row of
-   the sidebar to say so — permanently, and directly above "Hidden", which is
-   part of why that never looked like it belonged where it was. */
 .sidebarAdd {
   display: flex;
   align-items: center;
@@ -343,8 +315,6 @@
   cursor: default;
 }
 
-/* A sentence where a list would otherwise be blank — an empty Folders
-   section, or the count of what is waiting on the hidden page. */
 .sidebarNote {
   margin: 2px 0 0;
   padding: 0 8px;
@@ -353,8 +323,6 @@
   color: var(--text-tertiary);
 }
 
-/* Buttons for the folders, an `<a>` for Hidden (it is another page) — both
-   wear this, so the sidebar reads as one list of destinations. */
 .sidebarItem {
   display: flex;
   text-decoration: none;
@@ -377,15 +345,12 @@
   color: var(--text-primary);
 }
 
-/* The selected folder is the one thing on this page that says what the
-   list to the right is showing, so it is marked, not merely hovered. */
 .sidebarItemOn {
   background: var(--bg-panel);
   color: var(--text-primary);
   font-weight: 600;
 }
 
-/* A bookmark is being dragged over this entry: let go and it is filed here. */
 .sidebarItemDrop {
   background: var(--accent-soft);
   outline: 2px solid var(--accent);
@@ -441,7 +406,6 @@
   flex-direction: column;
 }
 
-/* The open folder's own controls, above its contents rather than on them. */
 .folderBar {
   display: flex;
   align-items: center;
@@ -457,9 +421,6 @@
   color: var(--text-primary);
 }
 
-/* One line saying how the list below is arranged. It answers the question
-   the old page left hanging — why are my bookmarks under `youtube.com`
-   rather than under the names I gave them? */
 .folderHint {
   margin-left: auto;
   padding-left: 12px;
@@ -470,7 +431,6 @@
   text-overflow: ellipsis;
 }
 
-/* Pushes the folder's own buttons to the right of its name. */
 .folderBar .folderAddButton {
   margin-left: auto;
 }
@@ -479,10 +439,6 @@
 .folderBar .remove {
   opacity: 1;
 }
-
-/* --- User-made folders -----------------------------------------------
-   The other axis of grouping: sites are derived from the URL, folders are
-   whatever the user decided belongs together. See bookmarks/folders.rs. */
 
 .folderForm {
   width: 100%;
@@ -528,8 +484,6 @@
   color: var(--text-tertiary);
 }
 
-/* Labelled, not an icon: it is the one control on this page whose job has
-   to be obvious to someone who has just made their first folder. */
 .folderAddButton {
   display: flex;
   align-items: center;
@@ -551,8 +505,6 @@
   color: var(--on-accent);
 }
 
-/* The picker: a search box over a short list of everything not already in
-   this folder, each row filing itself with one click. */
 .folderAdd {
   display: flex;
   flex-direction: column;
@@ -621,11 +573,6 @@
   color: var(--text-tertiary);
 }
 
-/* Always on screen, not revealed on hover. It was hover-only at first, on
-   the reasoning that a dropdown per row is noisy — but filing bookmarks is
-   the entire point of folders, and a control nobody can see is a feature
-   nobody can use. Muted instead: present, quiet, and it says which folder a
-   bookmark is in without being asked. */
 .folderPicker {
   flex-shrink: 0;
   max-width: 150px;
@@ -648,7 +595,6 @@
   border-color: var(--accent);
 }
 
-/* Announced to screen readers, drawn for nobody. */
 .srOnly {
   position: absolute;
   width: 1px;
@@ -658,19 +604,11 @@
   white-space: nowrap;
 }
 
-/* --- Per-site groups -------------------------------------------------
-   Bookmarks are bucketed by the site they point at (see
-   lib/bookmarkGroups.ts), so one site's hundred saved pages take a single
-   collapsed row instead of burying every other bookmark. */
-
 .group {
   display: flex;
   flex-direction: column;
 }
 
-/* Wraps the expand control and the group's own hide/delete buttons. The
-   hover highlight moved here from `.groupHeader` so the whole row lights up
-   together rather than only the part that folds it. */
 .groupHeaderRow {
   display: flex;
   align-items: center;
@@ -715,9 +653,6 @@
   transform: rotate(90deg);
 }
 
-/* Sized to its text rather than stretched across the row, so the count sits
-   against the name it counts. The header button keeps the leftover space —
-   it is the click target that folds the group, and it should be big. */
 .groupSite {
   flex: 0 1 auto;
   min-width: 0;
@@ -741,14 +676,9 @@
   text-align: center;
 }
 
-/* Indented to the depth of the header's chevron, so an expanded group reads
-   as one block rather than as rows that happen to follow a heading. */
 .rowNested {
   margin-left: 24px;
 }
-
-/* How many bookmarks a browser on this machine is offering — see
-   bookmarks::chromium_import. */
 
 .importCount {
   padding: 1px 6px;
@@ -759,7 +689,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Confirms a bookmark went to Hidden rather than vanishing. */
 .toast {
   position: fixed;
   left: 50%;

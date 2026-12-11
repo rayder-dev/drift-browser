@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { nextZoomLevel, prevZoomLevel } from "./useZoom";
 
-/** Ctrl+= / Ctrl+- used to add and subtract a flat 0.1. These pin the ladder
- * that replaced it — see `ZOOM_LEVELS` for why the shape matters. */
 describe("zoom stepping", () => {
   it("steps up and down through the standard levels", () => {
     expect(nextZoomLevel(1)).toBe(1.1);
@@ -18,8 +16,6 @@ describe("zoom stepping", () => {
     expect(prevZoomLevel(0.1)).toBe(0.25);
   });
 
-  /** Ctrl+scroll zooms continuously, so the factor this starts from is
-   * routinely not one of the rungs. */
   it("snaps onto the ladder from a level in between", () => {
     expect(nextZoomLevel(1.05)).toBe(1.1);
     expect(prevZoomLevel(1.05)).toBe(1);
@@ -27,9 +23,6 @@ describe("zoom stepping", () => {
     expect(prevZoomLevel(0.42)).toBe(0.33);
   });
 
-  /** The other half of why a table replaced repeated addition: stepping up
-   * and back down has to land exactly where it started, which `+0.1` then
-   * `-0.1` did not. */
   it("returns to exactly the same number after up-then-down", () => {
     let z = 1;
     for (let i = 0; i < 6; i++) z = nextZoomLevel(z);

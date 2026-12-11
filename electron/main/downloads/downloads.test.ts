@@ -24,9 +24,13 @@ describe("risk and file rules", () => {
   it("a program wearing a document's extension is 'disguised'", () => {
     expect(riskOf("invoice.pdf.exe", "https://a.test/x")).toBe("disguised");
     expect(riskOf("setup.exe", "https://a.test/x")).toBe("program");
+    expect(riskOf("invoice.pdf.exe.", "https://a.test/x")).toBe("disguised");
     expect(riskOf("movie.mp4.scr", "https://a.test/x")).toBe("disguised");
   });
   it("an ordinary file over plain http is 'insecure', over https it is fine", () => {
+    expect(riskOf("ubuntu-26.04.1-desktop-amd64.iso", "https://a.test/x")).toBe("image");
+    expect(riskOf("backup.vhdx", "https://a.test/x")).toBe("image");
+    expect(riskOf("invoice.pdf.iso", "https://a.test/x")).toBe("disguised");
     expect(riskOf("a.zip", "http://a.test/a.zip")).toBe("insecure");
     expect(riskOf("a.zip", "HTTP://a.test/a.zip")).toBe("insecure");
     expect(riskOf("a.zip", "https://a.test/a.zip")).toBeNull();
@@ -39,11 +43,18 @@ describe("risk and file rules", () => {
   });
   it("file names are made safe to create", () => {
     expect(safeFileName("..")).toBe("download");
+    expect(safeFileName("invoice‮fdp.exe")).toBe("invoicefdp.exe");
     expect(safeFileName("a/b\\c.txt")).toBe("a_b_c.txt");
     expect(safeFileName('we?ird:"name".txt')).toBe("we_ird__name_.txt");
     expect(safeFileName("trailing. . ")).toBe("trailing");
     expect(safeFileName("")).toBe("download");
     expect(safeFileName("x".repeat(500))).toHaveLength(200);
+    const long = safeFileName(`${"x".repeat(500)}.pdf`);
+    expect(long).toHaveLength(200);
+    expect(long.endsWith(".pdf")).toBe(true);
+    expect(safeFileName("CON.txt")).toBe("_CON.txt");
+    expect(safeFileName("nul")).toBe("_nul");
+    expect(safeFileName("console.txt")).toBe("console.txt");
   });
 });
 
@@ -106,13 +117,34 @@ describe("DownloadsStore", () => {
     expect(list[0].filename).toBe("f509");
     expect(list.at(-1)?.filename).toBe("f10");
   });
-  it("clearSince removes from the boundary on and leaves older ones", () => {
+  it("clearSince removes finished ones from the boundary on and leaves older ones and those under way", () => {
     const s = new DownloadsStore(dir);
-    s.start("https://a.test/old", "old", "/d/old", false);
+    const done = s.start("https://a.test/old", "old", "/d/old", false);
+    s.setState(done, "completed");
+    const running = s.start("https://a.test/run", "run", "/d/run", false);
     const cut = Date.now() + 1000;
     expect(s.clearSince(cut)).toHaveLength(0);
-    expect(s.clearSince(0)).toHaveLength(1);
-    expect(s.list()).toEqual([]);
+    expect(s.clearSince(0).map((e) => e.id)).toEqual([done]);
+    expect(s.list().map((e) => e.id)).toEqual([running]);
+  });
+  it("private downloads can be dropped together, leaving the ordinary ones and one still under way", () => {
+    const s = new DownloadsStore(dir);
+    const pub = s.start("https://a.test/pub", "pub", "/d/pub", false);
+    s.setState(pub, "completed");
+    const done = s.start("https://a.test/priv", "priv", "/d/priv", true);
+    s.setState(done, "completed");
+    const running = s.start("https://a.test/run", "run", "/d/run", true);
+    const gone = s.removeWhere((e) => e.incognito && e.state !== "inProgress");
+    expect(gone.map((e) => e.id)).toEqual([done]);
+    expect(s.list().map((e) => e.id).sort()).toEqual([pub, running].sort());
+  });
+  it("over the limit, the oldest finished ones go before a paused one", () => {
+    const s = new DownloadsStore(dir);
+    const paused = s.start("https://a.test/p", "p", "/d/p", false);
+    s.setState(paused, "paused");
+    for (let i = 0; i < 505; i++) s.setState(s.start(`https://a.test/${i}`, `f${i}`, `/d/${i}`, false), "completed");
+    expect(s.list()).toHaveLength(500);
+    expect(s.get(paused)?.state).toBe("paused");
   });
   it("finishing clears the failure and keeps the resume data only while it is useful", () => {
     const s = new DownloadsStore(dir);

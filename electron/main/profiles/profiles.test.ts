@@ -35,7 +35,7 @@ describe("ProfilesStore", () => {
     expect(s.list()).toHaveLength(1);
   });
 
-  it("removing the active profile falls back to the first and deletes its folder", () => {
+  it("removing the active profile falls back to the first and leaves its folder marked, to be swept at the next launch", () => {
     const s = new ProfilesStore(root);
     const p = s.create("Work");
     s.setActive(p.id);
@@ -43,6 +43,8 @@ describe("ProfilesStore", () => {
     fs.writeFileSync(path.join(s.dirOf(p.id), "history.json"), "[]");
     expect(s.remove(p.id)).toBe(true);
     expect(s.activeId()).toBe("default");
+    expect(fs.existsSync(s.dirOf(p.id))).toBe(true);
+    s.sweepRemoved();
     expect(fs.existsSync(s.dirOf(p.id))).toBe(false);
   });
 

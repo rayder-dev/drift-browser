@@ -1,7 +1,6 @@
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { readJson, writeAtomic } from "../storage/atomicFile";
-
-// Port of src-tauri/src/bookmarks/storage.rs. Same file (bookmarks.json) and same shape.
 
 export interface Bookmark {
   id: string;
@@ -14,18 +13,15 @@ export interface Bookmark {
 }
 
 let nextSuffix = 0;
-const nextId = () => `${Date.now()}-${nextSuffix++}`;
+const nextId = () => `${Date.now()}-${nextSuffix++}-${randomBytes(3).toString("hex")}`;
 
-/** Query parameters that change between visits to the same page and so never make a new bookmark. */
 const VOLATILE_PARAMS = new Set([
-  "index", "start_radio", "rv", "pp", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
-  "gclid", "fbclid", "yclid", "igshid", "mc_cid", "mc_eid", "si", "feature", "ab_channel",
+  "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
+  "gclid", "fbclid", "yclid", "igshid", "mc_cid", "mc_eid", "si",
 ]);
 
-/**
- * The form of an address two bookmarks are compared by: no fragment, none of the volatile
- * query parameters, no bare trailing slash. Something that is not a URL is compared as typed.
- */
+const YOUTUBE_PARAMS = new Set(["index", "start_radio", "rv", "pp", "feature", "ab_channel"]);
+
 export function canonicalUrl(url: string): string {
   let parsed: URL;
   try {
@@ -33,9 +29,24 @@ export function canonicalUrl(url: string): string {
   } catch {
     return url.trim();
   }
-  parsed.hash = "";
-  const kept = [...parsed.searchParams].filter(([key]) => !VOLATILE_PARAMS.has(key.toLowerCase()));
-  parsed.search = kept.length === 0 ? "" : new URLSearchParams(kept).toString();
+  if (!/^#[/!]/.test(parsed.hash)) parsed.hash = "";
+  const youtube = /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/.test(parsed.hostname.toLowerCase());
+  const kept = parsed.search
+    .slice(1)
+    .split("&")
+    .filter((piece) => {
+      if (piece === "") return false;
+      const raw = piece.split("=", 1)[0];
+      let key = raw;
+      try {
+        key = decodeURIComponent(raw);
+      } catch {
+        void 0;
+      }
+      key = key.toLowerCase();
+      return !(VOLATILE_PARAMS.has(key) || (youtube && YOUTUBE_PARAMS.has(key)));
+    });
+  parsed.search = kept.length === 0 ? "" : `?${kept.join("&")}`;
   let out = parsed.toString();
   if (parsed.pathname === "/" && parsed.search === "") out = out.replace(/\/+$/, "");
   return out;
@@ -55,17 +66,16 @@ export class BookmarksStore {
     return this.items.map((b) => ({ ...b }));
   }
 
-  /** Replaces everything with a merged list (used by sync). */
   replaceAll(merged: Bookmark[]): void {
     this.items = merged.map((b) => ({ ...b }));
     this.save();
   }
 
-  /** Adds each (url, title) that is not already bookmarked; returns how many were added. */
   addMany(entries: Iterable<[string, string]>): number {
     const known = new Set(this.items.map((b) => canonicalUrl(b.url)));
     let added = 0;
     for (const [url, title] of entries) {
+      if (url.length > MAX_URL_LEN) continue;
       const key = canonicalUrl(url);
       if (known.has(key)) continue;
       known.add(key);
@@ -76,9 +86,9 @@ export class BookmarksStore {
     return added;
   }
 
-  add(url: string, title: string): Bookmark[] {
+  add(url: string, title: string, includeHidden = true): Bookmark[] {
     const key = canonicalUrl(url);
-    if (!this.items.some((b) => canonicalUrl(b.url) === key)) {
+    if (!this.items.some((b) => canonicalUrl(b.url) === key && (includeHidden || !b.hidden))) {
       this.items.push(fresh(url, title));
       this.save();
     }
@@ -87,9 +97,13 @@ export class BookmarksStore {
 
   setHidden(urls: string[], hidden: boolean): Bookmark[] {
     const keys = new Set(urls.map(canonicalUrl));
+    return this.setHiddenIf((b) => keys.has(canonicalUrl(b.url)), hidden);
+  }
+
+  setHiddenIf(match: (b: Bookmark) => boolean, hidden: boolean): Bookmark[] {
     let changed = false;
     for (const b of this.items) {
-      if (b.hidden !== hidden && keys.has(canonicalUrl(b.url))) {
+      if (b.hidden !== hidden && match(b)) {
         b.hidden = hidden;
         b.updatedAt = Date.now();
         changed = true;
@@ -99,13 +113,13 @@ export class BookmarksStore {
     return this.list();
   }
 
-  renameByUrl(url: string, title: string): Bookmark[] {
+  renameByUrl(url: string, title: string, includeHidden = true): Bookmark[] {
     const t = title.trim();
     if (t !== "") {
       const key = canonicalUrl(url);
       let changed = false;
       for (const b of this.items) {
-        if (canonicalUrl(b.url) === key && b.title !== t) {
+        if (canonicalUrl(b.url) === key && b.title !== t && (includeHidden || !b.hidden)) {
           b.title = t;
           b.updatedAt = Date.now();
           changed = true;
@@ -123,19 +137,23 @@ export class BookmarksStore {
     return this.list();
   }
 
-  removeByUrls(urls: string[]): Bookmark[] {
+  removeByUrls(urls: string[], includeHidden = true): Bookmark[] {
     const keys = new Set(urls.map(canonicalUrl));
+    return this.removeIf((b) => keys.has(canonicalUrl(b.url)) && (includeHidden || !b.hidden));
+  }
+
+  removeIf(doomed: (b: Bookmark) => boolean): Bookmark[] {
     const before = this.items.length;
-    this.items = this.items.filter((b) => !keys.has(canonicalUrl(b.url)));
+    this.items = this.items.filter((b) => !doomed(b));
     if (this.items.length !== before) this.save();
     return this.list();
   }
 
-  setFolder(urls: string[], folderId: string | null): Bookmark[] {
+  setFolder(urls: string[], folderId: string | null, includeHidden = true): Bookmark[] {
     const keys = new Set(urls.map(canonicalUrl));
     let changed = false;
     for (const b of this.items) {
-      if (keys.has(canonicalUrl(b.url)) && b.folderId !== folderId) {
+      if (keys.has(canonicalUrl(b.url)) && (includeHidden || !b.hidden) && b.folderId !== folderId) {
         b.folderId = folderId;
         b.updatedAt = Date.now();
         changed = true;
@@ -145,7 +163,6 @@ export class BookmarksStore {
     return this.list();
   }
 
-  /** Takes every bookmark out of a folder that is being deleted. */
   clearFolder(folderId: string): Bookmark[] {
     let changed = false;
     for (const b of this.items) {
@@ -159,7 +176,6 @@ export class BookmarksStore {
     return this.list();
   }
 
-  /** Newest first, matching the query in URL or title, case-insensitively. */
   search(query: string, limit: number): Bookmark[] {
     const needle = query.toLowerCase();
     return this.items
@@ -174,19 +190,27 @@ export class BookmarksStore {
   }
 }
 
+const MAX_TITLE_LEN = 2000;
+const MAX_URL_LEN = 8192;
+
 function fresh(url: string, title: string): Bookmark {
   const now = Date.now();
-  return { id: nextId(), url, title, createdAt: now, hidden: false, folderId: null, updatedAt: now };
+  return { id: nextId(), url, title: title.length > MAX_TITLE_LEN ? title.slice(0, MAX_TITLE_LEN) : title, createdAt: now, hidden: false, folderId: null, updatedAt: now };
 }
 
 function isBookmark(v: unknown): v is Bookmark {
   const b = v as Bookmark;
-  return typeof b === "object" && b !== null && typeof b.id === "string" && typeof b.url === "string" && typeof b.title === "string" && typeof b.createdAt === "number";
+  return typeof b === "object" && b !== null && typeof b.id === "string" && typeof b.url === "string";
 }
 
-/** A stored row may lack the optional fields (older files); fill them as the Rust loader did. */
 function normalize(b: Bookmark): Bookmark {
-  const out: Bookmark = { ...b, hidden: b.hidden === true, folderId: typeof b.folderId === "string" ? b.folderId : null };
+  const out: Bookmark = {
+    ...b,
+    title: typeof b.title === "string" ? b.title : b.url,
+    createdAt: typeof b.createdAt === "number" ? b.createdAt : 0,
+    hidden: b.hidden === true,
+    folderId: typeof b.folderId === "string" ? b.folderId : null,
+  };
   if (typeof b.updatedAt !== "number") delete out.updatedAt;
   return out;
 }

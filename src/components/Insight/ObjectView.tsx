@@ -7,10 +7,6 @@ import type { DevtoolsSession } from "./session";
 import { cx, useMenu } from "./ui";
 import s from "./DevTools.module.css";
 
-// How the tools show a JavaScript value: inline, as Chrome's console does
-// (`{a: 1, b: "x"}`, `(3) [1, 2, 3]`, `div#main.page`), and as a tree that
-// opens onto the object's properties, fetched from the page on demand.
-
 const MAX_INLINE = 100;
 
 function primitiveClass(type: string, subtype?: string): string {
@@ -105,8 +101,6 @@ function PreviewView({ preview, nested }: { preview: ObjectPreview; nested?: boo
   );
 }
 
-/** A value on one line. Strings are unquoted when they are a console
- * message's own text, quoted everywhere else. */
 export function ValueInline({
   obj,
   session,
@@ -165,7 +159,6 @@ function isExpandable(obj: RemoteObject | undefined): boolean {
   return Boolean(obj?.objectId) && obj?.subtype !== "null";
 }
 
-/** Copies a value: JSON for objects, the value itself for the rest. */
 export async function copyValue(session: DevtoolsSession, obj: RemoteObject) {
   if (!obj.objectId) {
     await copyText(obj.type === "string" ? String(obj.value) : (obj.unserializableValue ?? obj.description ?? String(obj.value)));
@@ -180,8 +173,6 @@ export async function copyValue(session: DevtoolsSession, obj: RemoteObject) {
   await copyText(String(result.value ?? ""));
 }
 
-/** "Store as global variable": puts the value in `temp1`, `temp2`… and
- * says so in the console, as Chrome does. */
 export async function storeAsGlobal(session: DevtoolsSession, obj: RemoteObject) {
   const declaration =
     "function(){let i=1;while(('temp'+i) in globalThis)i++;globalThis['temp'+i]=this;return 'temp'+i}";
@@ -253,7 +244,6 @@ function PropertyList({ objectId, session, depth }: { objectId: string; session:
   if (!props) return <div className={s.objLoading}>…</div>;
   if (props.length === 0) return <div className={s.objLoading}>{t("No properties")}</div>;
 
-  // Long arrays open in ranges of a hundred, as in Chrome.
   const indexed = props.filter((p) => /^\d+$/.test(p.name));
   if (indexed.length > 100) {
     const rest = props.filter((p) => !/^\d+$/.test(p.name));
@@ -348,7 +338,6 @@ function PropRow({ prop, parentId, session, depth }: { prop: Prop; parentId: str
   return <ObjectTree obj={value} name={prop.name} dimName={prop.dim} session={session} depth={depth + 1} />;
 }
 
-/** A value that opens into its properties. */
 export function ObjectTree({
   obj,
   name,
@@ -401,8 +390,6 @@ export function ObjectTree({
   return (
     <div className={s.objTree}>
       {expandable ? (
-        // Not a <button>: the value inside can be a button of its own (a
-        // node that reveals itself in Elements).
         <div
           role="button"
           tabIndex={0}

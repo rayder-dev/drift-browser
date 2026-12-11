@@ -1,20 +1,11 @@
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { Lock } from "lucide-react";
-import { AppLockStatus, getAppLockStatus, signalChromeReady, unlockApp } from "../lib/tauriApi";
+import { AppLockStatus, getAppLockStatus, signalChromeReady, unlockApp } from "../lib/ipcApi";
 import { isMainWindow } from "../lib/windowLabel";
+import { useTheme } from "../hooks/useTheme";
 import styles from "./LockGate.module.css";
 import { t } from "../i18n";
 
-/**
- * Holds the whole browser back behind the launch password (see
- * src-tauri/src/app_lock.rs).
- *
- * Wrapped around everything that would otherwise start work: while the lock is
- * closed `children` are not rendered at all, so no tab is created and no saved
- * session is restored – nothing a person was reading is drawn behind the
- * prompt, and nothing loads in the background either. Only the first window
- * asks; a window made by dragging a tab out exists only after it was opened.
- */
 export function LockGate({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AppLockStatus | null>(() =>
     isMainWindow() ? null : { enabled: false, unlocked: true },
@@ -22,36 +13,54 @@ export function LockGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isMainWindow()) return;
-    getAppLockStatus()
-      .then(setStatus)
-      // If the answer cannot be had, the lock cannot be enforced either way;
-      // an unreadable status must not leave an empty window.
-      .catch(() => setStatus({ enabled: false, unlocked: true }));
+    let cancelled = false;
+    const ask = (attemptsLeft: number) => {
+      getAppLockStatus()
+        .then((answer) => {
+          if (!cancelled) setStatus(answer);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          if (attemptsLeft > 0) window.setTimeout(() => ask(attemptsLeft - 1), 400);
+          else setStatus({ enabled: true, unlocked: false });
+        });
+    };
+    ask(4);
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   if (status === null) return null;
   if (status.enabled && !status.unlocked) {
-    return <LockScreen onUnlocked={() => setStatus({ enabled: true, unlocked: true })} />;
+    return <LockScreen lockFile={status.file} onUnlocked={() => setStatus({ enabled: true, unlocked: true })} />;
   }
   return <>{children}</>;
 }
 
-function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
+function LockScreen({ onUnlocked, lockFile }: { onUnlocked: () => void; lockFile?: string }) {
+  const [forgot, setForgot] = useState(false);
+  const [copied, setCopied] = useState(false);
+  useTheme();
   const [password, setPassword] = useState("");
   const [wrong, setWrong] = useState(false);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // The window stays hidden until the chrome says it has painted; the prompt
-  // is all there is to paint until the password is typed.
   useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        void signalChromeReady();
-        inputRef.current?.focus();
-      });
-    });
-    return () => cancelAnimationFrame(frame);
+    let said = false;
+    const say = () => {
+      if (said) return;
+      said = true;
+      void signalChromeReady();
+      inputRef.current?.focus();
+    };
+    const frame = requestAnimationFrame(() => requestAnimationFrame(say));
+    const timer = window.setTimeout(say, 40);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
   }, []);
 
   async function submit(event: FormEvent) {
@@ -68,6 +77,7 @@ function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
       setPassword("");
     } catch {
       setWrong(true);
+      setPassword("");
     } finally {
       setBusy(false);
       inputRef.current?.focus();
@@ -98,6 +108,36 @@ function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
         <button className={styles.button} type="submit" disabled={busy || password.length === 0}>
           {busy ? t("Checking…") : t("Unlock")}
         </button>
+        <button type="button" className={styles.link} aria-expanded={forgot} onClick={() => setForgot((v) => !v)}>
+          {t("Forgot your password?")}
+        </button>
+        {forgot && (
+          <div className={styles.help}>
+            <p className={styles.helpText}>
+              {t("The password only guards the start: it does not encrypt your bookmarks, history or tabs. To remove it, close Drift, delete this file and start Drift again. Nothing else is lost.")}
+            </p>
+            {lockFile && (
+              <>
+                <code className={styles.path}>{lockFile}</code>
+                <button
+                  type="button"
+                  className={styles.copy}
+                  onClick={() => {
+                    void navigator.clipboard
+                      .writeText(lockFile)
+                      .then(() => {
+                        setCopied(true);
+                        window.setTimeout(() => setCopied(false), 1800);
+                      })
+                      .catch(() => {});
+                  }}
+                >
+                  {copied ? t("Copied") : t("Copy path")}
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </form>
     </div>
   );

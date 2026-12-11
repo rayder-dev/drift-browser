@@ -1,14 +1,9 @@
 import { CSSProperties, useEffect, useState } from "react";
 import { Puzzle } from "lucide-react";
-import { PluginButtonView, pluginFileUrl, PluginUi, runPluginCommand } from "../../lib/tauriApi";
+import { PluginButtonView, pluginFileUrl, PluginUi, runPluginCommand } from "../../lib/ipcApi";
 import { localizedTitle } from "../../lib/usePluginUi";
 import styles from "./Toolbar.module.css";
 
-/**
- * A plugin's icon, painted in the button's own colour. The file is only the
- * shape (a CSS mask over `currentColor`), so it follows the theme, hover and
- * accent like the browser's other icons whatever colour the file is drawn in.
- */
 export function PluginButtonIcon({
   pluginId,
   icon,
@@ -21,8 +16,6 @@ export function PluginButtonIcon({
   const [failed, setFailed] = useState(false);
   const url = icon ? pluginFileUrl(pluginId, icon) : null;
 
-  // A mask has no onError: load the file once as an image so a missing icon
-  // falls back to the puzzle piece instead of an empty button.
   useEffect(() => {
     if (!url) return;
     setFailed(false);
@@ -55,9 +48,7 @@ export function PluginButton({
   pluginId: string;
   button: PluginButtonView;
   className?: string;
-  /** Drawn as the one that is open, like the current tab. */
   active?: boolean;
-  /** Replaces running the button's command. */
   onClick?: () => void;
   showLabel?: boolean;
 }) {
@@ -80,7 +71,6 @@ export function PluginButton({
   );
 }
 
-/** Every button a plugin offers, the main one first. */
 export function buttonsOf(plugin: PluginUi): PluginButtonView[] {
   return [...(plugin.button ? [plugin.button] : []), ...plugin.extraButtons];
 }

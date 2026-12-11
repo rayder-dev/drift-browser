@@ -1,7 +1,7 @@
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import { CircleX, MoreVertical, PanelBottom, PanelLeft, PanelRight, Smartphone, SquareMousePointer, TriangleAlert, X } from "lucide-react";
 import { useResetOnChange } from "../../hooks/useResetOnChange";
-import { insightStartResize } from "../../lib/tauriApi";
+import { insightStartResize } from "../../lib/ipcApi";
 import type { DockSide, InsightDock } from "../../lib/insightDock";
 import { N_, t } from "../../i18n";
 import { useSignal, useStore } from "./cdp";
@@ -17,9 +17,6 @@ import { closeAllSessions, quietOtherSessions, sessionFor, type DevtoolsSession,
 import { cx, Empty, PanelContext } from "./ui";
 import s from "./DevTools.module.css";
 
-/** Something the rest of the browser asked of the tools: open on the
- * Console (Ctrl+Shift+J), start picking an element (Ctrl+Shift+C), or
- * select the element under a point (the page's context menu). */
 export interface InsightRequest {
   seq: number;
   kind: "console" | "inspect" | "inspectAt";
@@ -30,10 +27,7 @@ export interface InsightRequest {
 interface InsightPanelProps {
   open: boolean;
   activeTabId: string | null;
-  /** The edge it is docked to and its size there. */
   dock: InsightDock;
-  /** The page's own box beside it — a bottom-docked panel spans the page's
-   * width and sits right under it. */
   pageWidth: number;
   pageHeight: number;
   request: InsightRequest | null;
@@ -65,17 +59,11 @@ function loadPane(): PaneId {
     const saved = localStorage.getItem(PANE_KEY);
     if (saved && PANES.some((p) => p.id === saved)) return saved as PaneId;
   } catch {
-    /* default */
+    void 0;
   }
   return "elements";
 }
 
-// The browser's developer tools, laid out the way Chrome's are: a row of
-// named tools across the top, the element picker and device mode before
-// them, counters for errors and warnings, and a menu that docks the panel
-// to either side of the page or below it. Every tool speaks the DevTools
-// Protocol to the page through a session per tab (session.ts); closing the
-// panel takes all of it back off the page.
 export function InsightPanel({ open, activeTabId, dock, pageWidth, pageHeight, request, onDock, onClose }: InsightPanelProps) {
   const [pane, setPaneState] = useState<PaneId>(loadPane);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -88,13 +76,12 @@ export function InsightPanel({ open, activeTabId, dock, pageWidth, pageHeight, r
     try {
       localStorage.setItem(PANE_KEY, id);
     } catch {
-      /* not remembered */
+      void 0;
     }
   };
 
   const session = open && activeTabId ? sessionFor(activeTabId) : null;
 
-  // Closing the panel detaches from every tab it was attached to.
   useEffect(() => {
     if (!open) closeAllSessions();
   }, [open]);
@@ -104,7 +91,6 @@ export function InsightPanel({ open, activeTabId, dock, pageWidth, pageHeight, r
   }, [activeTabId]);
   useResetOnChange(activeTabId ?? "", () => setMenuOpen(false));
 
-  // Requests from shortcuts and the page's context menu.
   const handled = useRef(0);
   useEffect(() => {
     if (!request || !session || handled.current === request.seq) return;
@@ -117,7 +103,7 @@ export function InsightPanel({ open, activeTabId, dock, pageWidth, pageHeight, r
       setPane("elements");
       void session.inspectAt(request.x, request.y);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [request, session]);
 
   if (!open) return null;
@@ -133,9 +119,6 @@ export function InsightPanel({ open, activeTabId, dock, pageWidth, pageHeight, r
   return (
     <div ref={setRootEl} className={s.panel} data-side={side} style={place}>
       <PanelContext.Provider value={{ root: rootEl }}>
-        {/* The edge facing the page. Dragged, Rust takes over and follows the
-            pointer — it keeps hearing it over the page, which the chrome
-            does not. */}
         <div
           className={s.resizeHandle}
           data-side={side}

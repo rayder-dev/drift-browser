@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isNightHour, matchPreset, migrateSelection, parseCustomColors, swatchColorFor, THEME_PRESETS } from "./theme";
+import { matchPreset, migrateSelection, parseCustomColors, swatchColorFor, THEME_PRESETS } from "./theme";
 
 describe("migrateSelection", () => {
   it("passes through a theme that still exists", () => {
@@ -65,20 +65,6 @@ describe("parseCustomColors", () => {
 
   it("treats null the same as nothing stored", () => {
     expect(parseCustomColors(null)).toBeNull();
-  });
-});
-
-describe("isNightHour", () => {
-  it("is true from 21:00 through 04:59", () => {
-    for (const hour of [21, 22, 23, 0, 1, 4]) {
-      expect(isNightHour(hour)).toBe(true);
-    }
-  });
-
-  it("is false from 05:00 through 20:59", () => {
-    for (const hour of [5, 8, 12, 18, 20]) {
-      expect(isNightHour(hour)).toBe(false);
-    }
   });
 });
 

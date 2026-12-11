@@ -14,8 +14,18 @@ type Row = Exclude<RowOrSeparator, "separator">;
 const find = (rows: RowOrSeparator[], label: string) => rows.find((r): r is Row => r !== "separator" && r.label === label);
 
 describe("context menu", () => {
-  it("a bare page: navigation, print, inspect", () => {
-    expect(labels(build({}))).toEqual(["Back", "Forward", "Reload", "-", "Print…", "-", "Inspect"]);
+  it("a bare page: navigation, saving and printing, reading mode and screenshot, inspect", () => {
+    expect(labels(build({}))).toEqual([
+      "Back", "Forward", "Reload", "-",
+      "Save as…", "Print…", "Save as PDF…", "-",
+      "Reading mode", "Take screenshot", "-",
+      "Inspect",
+    ]);
+  });
+  it("one of the browser's own pages: navigation only, no page tools and no inspector", () => {
+    const own = (p: Partial<typeof params>) => labels(rowsOf(modelOf({ ...params, ...p }, nav), false, { x: 5, y: 6 }, actions, true));
+    expect(own({})).toEqual(["Back", "Forward", "Reload"]);
+    expect(own({ isEditable: true })).toEqual(["Undo", "Redo", "-", "Cut", "Copy", "Paste", "Select all"]);
   });
   it("back and forward are enabled only when they can go", () => {
     const rows = build({});
@@ -24,6 +34,13 @@ describe("context menu", () => {
   });
   it("a link offers the three ways to open it and copying its address", () => {
     expect(labels(build({ linkURL: "https://a.test/x" }))).toEqual(["Open link in new tab", "Open link in new window", "Open link in incognito window", "Copy link address", "-", "Inspect"]);
+  });
+  it("in a private tab a link opens privately, and the private window is not offered twice", () => {
+    const rows = rowsOf(modelOf({ ...params, linkURL: "https://a.test/x" }, nav), false, { x: 5, y: 6 }, actions, false, true);
+    expect(labels(rows)).toEqual(["Open link in new tab", "Open link in new window", "Copy link address", "-", "Inspect"]);
+    expect(find(rows, "Open link in new window")?.action).toMatchObject({ payload: { mode: "incognito", incognito: true } });
+    expect(find(rows, "Open link in new tab")?.action).toMatchObject({ payload: { mode: "tab", incognito: true } });
+    expect(find(build({ linkURL: "https://a.test/x" }), "Open link in new window")?.action).toMatchObject({ payload: { mode: "window", incognito: false } });
   });
   it("a link that is not a web address is not offered for opening", () => {
     expect(labels(build({ linkURL: "javascript:alert(1)" }))).not.toContain("Open link in new tab");

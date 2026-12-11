@@ -1,16 +1,9 @@
-/* One plugin card. Icon tile, a text column, the actions at the right; on a
-   narrow window the actions drop under the text instead of squeezing it. */
 .card {
   display: grid;
-  /* Icon and text; the actions sit in their own row at the bottom. Three
-     columns left the text about 100px wide once two cards shared a row, and
-     the badge and buttons ran over it. */
   grid-template-columns: 44px minmax(0, 1fr);
   grid-template-rows: 1fr auto;
   gap: 4px 16px;
   align-items: start;
-  /* A folded card with a four-line description: every folded card is this
-     tall, so a row never has one short and one long. */
   min-height: 236px;
   padding: 16px 18px;
   border-radius: 12px;
@@ -23,8 +16,6 @@
   border-color: color-mix(in srgb, var(--accent) 30%, var(--border-soft));
 }
 
-/* Something that can be installed: tinted with the accent so it reads as an
-   offer and not as something already in the browser. */
 .card[data-offer] {
   border-color: color-mix(in srgb, var(--accent) 38%, var(--border-soft));
   background: color-mix(in srgb, var(--accent) 7%, var(--bg-panel));
@@ -106,18 +97,13 @@
   line-height: 1.5;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
-  /* A line break in a plugin's description (e.g. one line per language) stays a line break. */
   white-space: pre-line;
-  /* Four lines at most, so the cards keep one size; the whole text is the
-     tooltip. */
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
   overflow: hidden;
 }
 
-/* The list of permissions is there to be checked, not read every time, so it
-   stays folded until asked for. */
 .permissions {
   margin-top: 10px;
 }
@@ -194,14 +180,11 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
-  /* Bottom row of the card, so the switches of neighbouring cards line up
-     whatever the length of their descriptions. */
   align-self: end;
   min-height: 32px;
   margin-top: 8px;
 }
 
-/* The buttons that go in `actions`. */
 .button {
   display: inline-flex;
   align-items: center;

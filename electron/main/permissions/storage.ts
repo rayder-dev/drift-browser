@@ -1,13 +1,10 @@
 import path from "node:path";
 import { readJson, writeAtomic } from "../storage/atomicFile";
 
-// Port of src-tauri/src/permissions/storage.rs. Same file (permissions.json), same shape:
-// { "<origin>": { "<kind>": "allow" | "deny" | "ask" } }.
-
-export type PermissionKind = "camera" | "microphone" | "geolocation" | "notifications" | "cookies" | "autoplay";
+export type PermissionKind = "camera" | "microphone" | "geolocation" | "notifications" | "cookies" | "autoplay" | "webgpu";
 export type PermissionValue = "allow" | "deny" | "ask";
 
-export const PERMISSION_KINDS: readonly PermissionKind[] = ["camera", "microphone", "geolocation", "notifications", "cookies", "autoplay"];
+export const PERMISSION_KINDS: readonly PermissionKind[] = ["camera", "microphone", "geolocation", "notifications", "cookies", "autoplay", "webgpu"];
 const VALUES: readonly PermissionValue[] = ["allow", "deny", "ask"];
 
 export const isKind = (v: unknown): v is PermissionKind => PERMISSION_KINDS.includes(v as PermissionKind);
@@ -32,7 +29,6 @@ export class PermissionsStore {
     }
   }
 
-  /** What was decided for a site; "ask" when nothing was. */
   get(origin: string, kind: PermissionKind): PermissionValue {
     return this.entries[origin]?.[kind] ?? "ask";
   }
@@ -42,11 +38,22 @@ export class PermissionsStore {
     this.save();
   }
 
+  originsWith(kind: PermissionKind, value: PermissionValue): string[] {
+    return Object.entries(this.entries)
+      .filter(([, kinds]) => kinds[kind] === value)
+      .map(([origin]) => origin);
+  }
+
+  private readonly listeners: (() => void)[] = [];
+
+  onChange(fn: () => void): void {
+    this.listeners.push(fn);
+  }
+
   listForOrigin(origin: string): Partial<Record<PermissionKind, PermissionValue>> {
     return { ...(this.entries[origin] ?? {}) };
   }
 
-  /** Every site with a decision, in address order. */
   listAll(): [string, Partial<Record<PermissionKind, PermissionValue>>][] {
     return Object.entries(this.entries)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -69,5 +76,12 @@ export class PermissionsStore {
 
   private save(): void {
     writeAtomic(this.file, JSON.stringify(this.entries, null, 2));
+    for (const fn of this.listeners) {
+      try {
+        fn();
+      } catch (e) {
+        console.error("a permissions listener failed:", e);
+      }
+    }
   }
 }

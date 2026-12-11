@@ -16,8 +16,6 @@
   }
 
   var out = { parts: [], len: 0 };
-  // Prefer the article body when the page marks one: it is the text whose
-  // language actually matters.
   var root = document.querySelector('article, main, [role="main"]') || document.body;
   if (root) { collect(root, out); }
   return JSON.stringify({

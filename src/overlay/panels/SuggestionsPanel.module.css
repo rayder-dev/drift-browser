@@ -1,7 +1,3 @@
-/* The address bar's dropdown. Only the parts that need a pseudo-class live
-   here — the rest of the panel is laid out inline, and hover is precisely
-   what inline styles cannot express. */
-
 .row {
   display: flex;
   align-items: center;
@@ -21,13 +17,6 @@
   background: var(--accent-soft, rgba(255, 255, 255, 0.08));
 }
 
-/* "Forget this page".
-   Visible without being loud: at a third of full strength it was there in
-   principle and invisible in practice, which is how a control nobody can
-   find gets reported as missing. It sits at a readable weight always,
-   brightens with its row, and turns red under the pointer — the same
-   language every other delete in this browser speaks, so it reads as
-   destructive before it is clicked rather than after. */
 .remove {
   display: flex;
   align-items: center;

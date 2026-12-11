@@ -1,0 +1,22 @@
+The files in this folder are not all under one licence.
+
+adblock-resources.json
+  uBlock Origin resources: scriptlets and the stand-ins a blocked request is answered with.
+  Copyright (C) Raymond Hill and the uBlock Origin contributors. https://github.com/gorhill/uBlock
+  GNU General Public License, version 3 or (at your option) any later version.
+  The file holds the complete source of every script (JavaScript, stored as base64 text); the originals are in the
+  repository above (src/web_accessible_resources, src/js/redirect-resources.js, scriptlets).
+  The helper scriptlets Drift adds to this file (the names beginning "drift") are under the same licence.
+  This file is a separate work shipped next to Drift: its scripts run inside web pages, not inside the browser.
+  This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+  Licence text: ../licenses/GPL-3.0.txt
+
+filters-baseline.txt
+  EasyList and EasyPrivacy, unmodified. The EasyList authors, https://easylist.to/
+  Dual licensed: GNU General Public License version 3, or Creative Commons Attribution-ShareAlike 3.0 Unported
+  (https://creativecommons.org/licenses/by-sa/3.0/). Shipped here under CC BY-SA 3.0.
+  https://easylist.to/pages/licence.html
+
+custom-rules.txt
+  Drift's own rules.

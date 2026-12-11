@@ -8,19 +8,11 @@ import {
   SettingsPatch,
   translationCacheStats,
   TranslationModel,
-} from "../../lib/tauriApi";
+} from "../../lib/ipcApi";
 import { languageName } from "../../lib/languageNames";
 import styles from "./TabSettings.module.css";
 import { t, tn } from "../../i18n";
 
-/**
- * Translation settings: what to read in, what to translate without asking,
- * and what is taking up disk.
- *
- * The downloaded-models list belongs here rather than only in the toolbar
- * picker: models are hundreds of megabytes once a few languages are in use,
- * and "where did my disk go" is a settings question, not a per-page one.
- */
 export function TranslationSection({
   settings,
   patchSettings,
@@ -30,14 +22,6 @@ export function TranslationSection({
 }) {
   const [models, setModels] = useState<TranslationModel[] | null>(null);
   const [cache, setCache] = useState<[number, number, number] | null>(null);
-  // Set when the command behind this card is not there to answer at all.
-  //
-  // Offline translation is a compile-time feature (`translation` in
-  // src-tauri/Cargo.toml): it links a 6MB neural engine, so a build without
-  // it has no such command registered and every call rejects. That used to
-  // be swallowed into an empty model list, which this card rendered as
-  // "loading…" — forever, because nothing was loading. A missing engine and
-  // a slow one are different things and have to read differently.
   const [unavailable, setUnavailable] = useState(false);
 
   const refresh = () => {
@@ -63,7 +47,6 @@ export function TranslationSection({
     [downloaded],
   );
 
-  /** Source languages there is any model for, for the auto-translate list. */
   const sourceLanguages = useMemo(() => {
     const seen = new Set((models ?? []).map((m) => m.from));
     return [...seen].sort((a, b) => languageName(a).localeCompare(languageName(b)));
@@ -83,14 +66,11 @@ export function TranslationSection({
 
   return (
     <div className={styles.section}>
-      {/* sectionTitle, not subTitle: this is a card of its own, and it was
-          the one heading on the page not set like the others. */}
       <span className={styles.sectionTitle}>{t("Page translation")}</span>
 
       {unavailable && (
         <span className={styles.rowHint}>
-          {t("Offline translation isn't built into this copy of the browser, so there are no languages to manage here. It needs the engine compiled in – see the")}{" "}<code>translation</code>{" "}{t("feature in")}
-          <code>{" "}{t("src-tauri/Cargo.toml")}</code>.
+          {t("The list of languages could not be read, so there is nothing to manage here. Close this page and open it again.")}
         </span>
       )}
 
@@ -103,9 +83,6 @@ export function TranslationSection({
           value={settings.translationTargetLang}
           onChange={(e) => patchSettings({ translationTargetLang: e.target.value })}
         >
-          {/* Only languages something can be translated *into*. Offering a
-              target with no model would produce a setting that silently never
-              works. */}
           {[...new Set((models ?? []).map((m) => m.to))]
             .sort((a, b) => languageName(a).localeCompare(languageName(b)))
             .map((code) => (
@@ -137,8 +114,6 @@ export function TranslationSection({
           padding: "0 2px 6px",
         }}
       >
-        {/* Three different nothings, which this used to render as one:
-            still asking, asked and told nothing, and no engine to ask. */}
         {models === null && (
           <span style={{ opacity: 0.6, fontSize: 12.5 }}>{t("Loading languages…")}</span>
         )}
@@ -221,10 +196,6 @@ export function TranslationSection({
       </div>
 
       {cache && (
-        // A div, not a label: the control on this row is a button, and a
-        // <label> wrapping one labels nothing — clicking the text would not
-        // reach it, and a screen reader is told about a form field that does
-        // not exist.
         <div className={styles.row}>
           <span className={styles.rowLabel}>
             {t("Translation cache")}

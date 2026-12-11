@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { canonicalBookmarkUrl, isSameBookmarkTarget } from "./bookmarkUrl";
 
 describe("isSameBookmarkTarget", () => {
-  /** The reported bug, verbatim: the bookmark was saved from a playlist at
-   * one position and the star went dark as soon as the position changed. */
   it("ignores a playlist position that the site rewrites as you watch", () => {
     expect(
       isSameBookmarkTarget(
@@ -32,7 +30,6 @@ describe("isSameBookmarkTarget", () => {
     expect(isSameBookmarkTarget("https://example.com", "https://example.com/")).toBe(true);
   });
 
-  /** The half that matters more: two different pages must never collide. */
   it("keeps different videos apart", () => {
     expect(
       isSameBookmarkTarget(
@@ -55,6 +52,18 @@ describe("isSameBookmarkTarget", () => {
     expect(isSameBookmarkTarget("https://a.test/x", "https://b.test/x")).toBe(false);
     expect(isSameBookmarkTarget("http://a.test/x", "https://a.test/x")).toBe(false);
     expect(isSameBookmarkTarget("https://a.test/x", "https://a.test/y")).toBe(false);
+  });
+
+  it("keeps a queue position significant away from YouTube", () => {
+    expect(isSameBookmarkTarget("https://shop.test/list?index=2", "https://shop.test/list?index=9")).toBe(false);
+    expect(isSameBookmarkTarget("https://shop.test/p?feature=a", "https://shop.test/p?feature=b")).toBe(false);
+    expect(isSameBookmarkTarget("https://www.youtube.com/watch?v=a&feature=share", "https://www.youtube.com/watch?v=a")).toBe(true);
+    expect(isSameBookmarkTarget("https://www.youtube.com/watch?v=a&index=2", "https://www.youtube.com/watch?v=a&index=9")).toBe(true);
+  });
+
+  it("does not re-encode the query when only a tracker is taken out", () => {
+    expect(canonicalBookmarkUrl("https://a.test/s?q=a%20b&utm_source=x")).toBe("https://a.test/s?q=a%20b");
+    expect(isSameBookmarkTarget("https://a.test/s?q=a%20b&utm_source=x", "https://a.test/s?q=a%20b")).toBe(true);
   });
 
   it("falls back to a plain comparison for something that isn't a URL", () => {

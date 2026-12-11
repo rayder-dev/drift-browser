@@ -1,26 +1,33 @@
-import { app, shell, type DownloadItem, type Session } from "electron";
+import { app, shell, type DownloadItem, type Session, type WebContents } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 import type { Settings } from "../settings/settings";
-import { isExecutable, isHtmlMasquerading, markAsDownloaded, safeFileName, uniqueDownloadPath } from "./safety";
+import { Failure } from "./failure";
+import { discardPartialFiles, isExecutable, isHtmlMasquerading, markAsDownloaded, safeFileName, uniqueDownloadPath } from "./safety";
 import type { DownloadsStore, ResumeData } from "./storage";
 
-/** Progress is reported to the pages at most this often. */
 const PROGRESS_INTERVAL_MS = 200;
 
 type Notify = (event: string, payload: unknown) => void;
 
-/**
- * Plain file downloads, on Electron's own download items: they carry the tab's cookies, referrer
- * and login, and can be paused and resumed. (Streams and page-to-video jobs are a separate job runner.)
- */
+export interface JobControl {
+  owns(id: string): boolean;
+  pause(id: string): Promise<void>;
+  resume(id: string): void;
+  cancel(id: string): Promise<void>;
+  forget(id: string): void;
+}
+
+const ADOPT_WAIT_MS = 15_000;
+
 export class DownloadManager {
   private readonly active = new Map<string, DownloadItem>();
-  /** Target paths of downloads in flight, so two of the same name do not share a file. */
   private readonly reserved = new Set<string>();
   private regularSession: Session | null = null;
-  /** The record the next download event belongs to, when a stopped download is being picked up again. */
-  private resuming: { id: string; path: string } | null = null;
+  private readonly sessionOf = new Map<string, Session>();
+  private resuming: { id: string; path: string; url: string } | null = null;
+  private readonly adopted = new Map<string, { id: string; path: string }>();
+  private jobs: JobControl | null = null;
 
   constructor(
     private readonly store: DownloadsStore,
@@ -28,16 +35,51 @@ export class DownloadManager {
     private readonly notify: Notify,
   ) {}
 
-  /** Starts watching a session for downloads. Private sessions' downloads are kept off disk. */
   attach(ses: Session, incognito: boolean): void {
     if (!incognito) this.regularSession ??= ses;
-    ses.on("will-download", (_e, item) => this.begin(item, incognito));
+    ses.on("will-download", (_e, item, wc) => {
+      this.begin(item, incognito, ses);
+      if (wc) this.fromPage?.(wc);
+    });
   }
 
-  private begin(item: DownloadItem, incognito: boolean): void {
+  private fromPage: ((wc: WebContents) => void) | null = null;
+
+  onFromPage(fn: (wc: WebContents) => void): void {
+    this.fromPage = fn;
+  }
+
+  attachJobs(jobs: JobControl): void {
+    this.jobs = jobs;
+  }
+
+  adopt(url: string, id: string, target: string): void {
+    const earlier = this.adopted.get(url);
+    if (earlier) this.dropAdopted(url, earlier.id);
+    this.adopted.set(url, { id, path: target });
+    setTimeout(() => {
+      if (this.adopted.get(url)?.id === id) this.dropAdopted(url, id);
+    }, ADOPT_WAIT_MS).unref();
+  }
+
+  private dropAdopted(url: string, id: string): void {
+    this.adopted.delete(url);
+    if (this.active.has(id) || this.store.get(id)?.state !== "inProgress") return;
+    const failure = Failure.network("the transfer did not start");
+    this.store.setFailure(id, failure.code, failure.detail);
+    this.store.setState(id, "failed");
+    this.notify("downloads-changed", null);
+  }
+
+  private begin(item: DownloadItem, incognito: boolean, ses: Session): void {
     const url = item.getURL();
-    const picked = this.resuming;
-    this.resuming = null;
+    const chainStart = item.getURLChain()[0] ?? url;
+    const ahead = this.adopted.get(chainStart) ?? this.adopted.get(url) ?? null;
+    this.adopted.delete(chainStart);
+    this.adopted.delete(url);
+    const mine = this.resuming && (this.resuming.url === url || this.resuming.url === chainStart) ? this.resuming : null;
+    if (mine) this.resuming = null;
+    const picked = mine ?? ahead;
 
     let id: string;
     let target: string;
@@ -50,20 +92,33 @@ export class DownloadManager {
       this.store.setFailure(id, null, null);
     } else {
       const filename = safeFileName(item.getFilename());
-      const dir = this.settings().downloadDir || app.getPath("downloads");
-      fs.mkdirSync(dir, { recursive: true });
+      let dir = this.settings().downloadDir || app.getPath("downloads");
+      try {
+        fs.mkdirSync(dir, { recursive: true });
+      } catch (e) {
+        console.warn(`download folder ${dir} is not usable: ${e instanceof Error ? e.message : String(e)}`);
+        dir = app.getPath("downloads");
+        try {
+          fs.mkdirSync(dir, { recursive: true });
+        } catch {
+          item.cancel();
+          return;
+        }
+      }
       askFirst = this.settings().askWhereToSave;
       if (askFirst) {
         target = path.join(dir, filename);
         item.setSaveDialogOptions({ defaultPath: target });
       } else {
-        target = uniqueDownloadPath(dir, filename, this.reserved);
+        const unfinished = this.store.list().filter((e) => e.state === "inProgress" || e.state === "paused" || e.state === "interrupted" || e.state === "failed");
+        target = uniqueDownloadPath(dir, filename, new Set([...this.reserved, ...unfinished.map((e) => e.path)]));
         item.setSavePath(target);
       }
       id = this.store.start(url, path.basename(target), target, incognito);
     }
     this.reserved.add(target);
     this.active.set(id, item);
+    this.sessionOf.set(id, ses);
     const total = item.getTotalBytes();
     this.store.updateProgress(id, item.getReceivedBytes(), total > 0 ? total : null);
     this.notify("downloads-changed", null);
@@ -71,7 +126,6 @@ export class DownloadManager {
     let lastTick = 0;
     item.on("updated", (_e, state) => {
       const savePath = item.getSavePath();
-      // With "ask where to save" the person picks the place after the download has begun.
       if (askFirst && savePath && savePath !== target) {
         this.reserved.delete(target);
         target = savePath;
@@ -101,9 +155,17 @@ export class DownloadManager {
     item.once("done", (_e, state) => {
       this.active.delete(id);
       this.reserved.delete(target);
-      if (!this.store.get(id)) return; // removed while it was running
+      if (!this.store.get(id)) return;
       const final = item.getSavePath() || target;
-      if (state === "completed") this.complete(id, final, url, item.getMimeType());
+      if (state === "completed") {
+        try {
+          this.complete(id, final, url, item.getMimeType());
+        } catch (e) {
+          console.warn(`could not finish download ${id}: ${e instanceof Error ? e.message : String(e)}`);
+          this.store.setState(id, "failed");
+          this.store.setFailure(id, "disk", e instanceof Error ? e.message : String(e));
+        }
+      }
       else if (state === "cancelled") this.store.setState(id, "cancelled");
       else {
         this.store.setState(id, "interrupted");
@@ -116,7 +178,6 @@ export class DownloadManager {
 
   private complete(id: string, file: string, url: string, mimeType: string): void {
     const name = path.basename(file);
-    // A page that answered a request for a file (login wall, error page) is not the file.
     if (isHtmlMasquerading(mimeType, name)) {
       fs.rmSync(file, { force: true });
       this.store.setState(id, "failed");
@@ -140,6 +201,10 @@ export class DownloadManager {
   }
 
   pause(id: string): void {
+    if (this.jobs?.owns(id)) {
+      void this.jobs.pause(id);
+      return;
+    }
     const item = this.active.get(id);
     if (!item || item.isPaused()) return;
     item.pause();
@@ -151,6 +216,15 @@ export class DownloadManager {
   resume(id: string): void {
     const entry = this.store.get(id);
     if (!entry || entry.byEngine) return;
+    if (this.jobs?.owns(id)) return this.jobs.resume(id);
+    if (entry.source !== "direct") {
+      const failure = Failure.noStream("the browser was closed while it was downloading; start it again from the page");
+      this.store.setFailure(id, failure.code, failure.detail);
+      this.store.setState(id, "failed");
+      this.notify("downloads-changed", null);
+      return;
+    }
+    if (entry.state !== "paused" && entry.state !== "interrupted" && entry.state !== "failed" && entry.state !== "cancelled") return;
     const item = this.active.get(id);
     if (item?.canResume()) {
       item.resume();
@@ -159,12 +233,11 @@ export class DownloadManager {
       this.notify("downloads-changed", null);
       return;
     }
-    const ses = this.regularSession;
+    const ses = entry.incognito ? this.sessionOf.get(id) : this.regularSession;
     if (!ses) return;
-    // The download is no longer in this run: pick it up again from the bytes on disk if Chromium
-    // kept enough to do so, otherwise start the file over.
     const data = this.store.resumeOf(id);
-    this.resuming = { id, path: entry.path };
+    if (this.resuming && this.resuming.id !== id) this.store.setState(this.resuming.id, "interrupted");
+    this.resuming = { id, path: entry.path, url: entry.url };
     this.store.setState(id, "inProgress");
     this.notify("downloads-changed", null);
     if (data && fs.existsSync(entry.path)) {
@@ -175,20 +248,26 @@ export class DownloadManager {
   }
 
   cancel(id: string): void {
+    if (this.jobs?.owns(id)) {
+      void this.jobs.cancel(id);
+      return;
+    }
     const item = this.active.get(id);
     if (item) {
-      item.cancel(); // the "done" handler records it
+      item.cancel();
       return;
     }
     const entry = this.store.get(id);
     if (entry && (entry.state === "paused" || entry.state === "interrupted")) {
+      if (entry.source !== "direct") discardPartialFiles([entry]);
       this.store.setState(id, "cancelled");
       this.notify("downloads-changed", null);
     }
   }
 
-  /** Stops caring about a download whose record has been deleted. */
   forget(id: string): void {
+    this.jobs?.forget(id);
+    this.sessionOf.delete(id);
     const item = this.active.get(id);
     this.active.delete(id);
     item?.cancel();

@@ -8,13 +8,11 @@ import {
   inspectProfileBackup,
   profileBackupSummary,
   restoreProfileBackup,
-} from "../../lib/tauriApi";
+} from "../../lib/ipcApi";
 import styles from "./TabSettings.module.css";
 
 import { getUiLanguage, t, tn, fixed1 } from "../../i18n";
 
-/** The shortest password the Rust side will accept — repeated here so the
- * button can refuse before a file dialog opens, rather than after. */
 const MIN_PASSWORD = 8;
 
 function formatBytes(bytes: number): string {
@@ -27,18 +25,10 @@ function formatDate(millis: number): string {
   return new Date(millis).toLocaleString(getUiLanguage());
 }
 
-/**
- * Making and opening the one file that holds everything.
- *
- * Two halves that deliberately do not share a password box. They are opposite
- * actions — one writes a file, the other overwrites a profile — and a single
- * field between them is how somebody types the password for the backup they
- * are making and presses Restore.
- */
 export function ProfileBackup() {
   const [summary, setSummary] = useState<BackupSummary | null>(null);
   useEffect(() => {
-    void profileBackupSummary().then(setSummary);
+    void profileBackupSummary().then(setSummary).catch(() => setSummary(null));
   }, []);
 
   const [exportPassword, setExportPassword] = useState("");
@@ -47,10 +37,6 @@ export function ProfileBackup() {
   const [exportError, setExportError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // A backup nobody can open is worse than no backup: it is a backup somebody
-  // *thinks* they have. Hence the second field, and hence the warning below
-  // that there is no way to recover the password — it is not stored anywhere
-  // to be recovered from.
   const mismatch = exportRepeat.length > 0 && exportRepeat !== exportPassword;
   const canExport =
     !busy && exportPassword.length >= MIN_PASSWORD && exportRepeat === exportPassword;
@@ -73,13 +59,6 @@ export function ProfileBackup() {
     }
   }
 
-  // --- Restoring -------------------------------------------------------
-  //
-  // Two steps on purpose. The file is read and described first, and only a
-  // second, explicit press replaces anything — because this is the one
-  // control on the settings page that can overwrite everything the person
-  // has, and "are you sure" written on the thing itself is worth more than a
-  // dialog nobody reads.
   const [restorePassword, setRestorePassword] = useState("");
   const [preview, setPreview] = useState<BackupPreview | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
@@ -113,8 +92,6 @@ export function ProfileBackup() {
       setRestoreError(typeof e === "string" ? e : t("Couldn’t restore that backup."));
       setBusy(false);
     }
-    // Deliberately not clearing `busy` on success: the app restarts a moment
-    // from now, and the controls should not invite another press in between.
   }
 
   return (
@@ -196,7 +173,6 @@ export function ProfileBackup() {
           value={restorePassword}
           onChange={(e) => {
             setRestorePassword(e.target.value);
-            // The preview belongs to the password it was opened with.
             setPreview(null);
           }}
         />

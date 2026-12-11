@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { PluginButtonView, closePluginPopup, openPluginPopup } from "../../lib/tauriApi";
+import { PluginButtonView, closePluginPopup, openPluginPopup } from "../../lib/ipcApi";
 import { PluginFrame } from "../../plugin-page/PluginFrame";
 import { setChromeOverlayOpen } from "../../lib/chromeOverlay";
 import { chromeHeightFor } from "../../lib/chromeMetrics";
@@ -22,8 +22,6 @@ interface Placement {
   height: number;
 }
 
-/** What identifies the theme the chrome is wearing, so the framed page is sent
- * new colours when it changes. */
 function currentThemeKey(): string {
   const root = document.documentElement;
   return `${root.getAttribute("data-theme") ?? ""}|${root.style.cssText}`;
@@ -33,21 +31,10 @@ interface PluginPopupButtonProps {
   pluginId: string;
   button: PluginButtonView;
   className: string;
-  /** Where the panel opens: under the button, or to the right of the sidebar
-   * when the button lives in it. */
   direction?: "down" | "right";
-  /** Draw the title next to the icon (the sidebar's rows have room for it). */
   showLabel?: boolean;
 }
 
-/**
- * A plugin's button that shows the plugin's own page in a panel beside it
- * instead of in a tab. The panel is drawn by the chrome and reaches over the
- * page by cutting a notch in it, as the tool shelf does. The page itself is the
- * same sandboxed frame a tab shows (see `PluginFrame`); the window tells Rust
- * which plugin the panel belongs to, and only that plugin's page commands are
- * answered for it while it is open.
- */
 export function PluginPopupButton({
   pluginId,
   button,
@@ -65,8 +52,6 @@ export function PluginPopupButton({
   const panelRef = useRef<HTMLDivElement>(null);
   const title = localizedTitle(button.title, button.titles);
 
-  // Bumped on every open and close, so an `openPluginPopup` that was still in
-  // flight when the panel was closed does not resurrect it afterwards.
   const openSeqRef = useRef(0);
 
   function close() {
@@ -98,9 +83,6 @@ export function PluginPopupButton({
       });
   }
 
-  // Closed by a press outside, Escape, or the chrome losing focus to the page.
-  // A press inside the framed page also takes focus off this document, so a
-  // blur that lands in the frame does not count.
   useEffect(() => {
     if (!open) return;
     function onPointerDown(e: PointerEvent) {
@@ -128,7 +110,6 @@ export function PluginPopupButton({
     };
   }, [open]);
 
-  // The theme is applied to <html> by the chrome's own theme hook; watch it.
   useEffect(() => {
     if (!open) return;
     setThemeKey(currentThemeKey());
@@ -137,9 +118,6 @@ export function PluginPopupButton({
     return () => observer.disconnect();
   }, [open]);
 
-  // Under the button (or beside the sidebar), kept inside the window. The
-  // panel reaches over the area the page normally covers, so its rectangle is
-  // registered and the page is cut away behind it.
   useLayoutEffect(() => {
     if (!open) return;
     const trigger = triggerRef.current;
@@ -148,6 +126,7 @@ export function PluginPopupButton({
     const chromeHeight = chromeHeightFor(settings.tabLayout, {
       showBookmarksBar: settings.showBookmarksBar,
       compactUi: settings.compactUi,
+      sidebarCollapsed: settings.sidebarCollapsed,
     });
     let left: number;
     let top: number;
@@ -171,9 +150,8 @@ export function PluginPopupButton({
       right: left + WIDTH_PX,
     });
     return () => setChromeOverlayOpen(OVERLAY_ID, false);
-  }, [open, direction, settings.tabLayout, settings.showBookmarksBar, settings.compactUi]);
+  }, [open, direction, settings.tabLayout, settings.showBookmarksBar, settings.compactUi, settings.sidebarCollapsed]);
 
-  // The window forgets the panel when this button goes away.
   useEffect(
     () => () => {
       void closePluginPopup().catch(() => {});
@@ -217,8 +195,6 @@ export function PluginPopupButton({
   );
 }
 
-/** A plugin's button ahead of the tabs: a panel when the plugin asks for one,
- * otherwise a plain button that runs its command. */
 export function PluginStartButton(props: PluginPopupButtonProps) {
   if (props.button.action === "popup") return <PluginPopupButton {...props} />;
   if (props.button.action === "view") {

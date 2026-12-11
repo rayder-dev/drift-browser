@@ -37,7 +37,7 @@ import {
   setHiddenLockPassword,
   unlockHiddenBookmarks,
   isBookmarklet,
-} from "../lib/tauriApi";
+} from "../lib/ipcApi";
 import { Favicon } from "../components/TabCard/Favicon";
 import styles from "./HiddenPage.module.css";
 import { useDialogs } from "../components/Modal/useDialogs";
@@ -59,23 +59,26 @@ function restore(bookmarks: Bookmark[]) {
   );
 }
 
-/** What stands in for the whole page while a password is set and hasn't been
- * entered this session. There is nothing else on screen because there is
- * nothing else to show: the hidden bookmarks were never sent to this page. */
 function LockScreen() {
   const [password, setPassword] = useState("");
   const [wrong, setWrong] = useState(false);
   const [resetting, setResetting] = useState(false);
 
+  const [busy, setBusy] = useState(false);
+
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!password) return;
-    const ok = await unlockHiddenBookmarks(password);
-    // A wrong password clears the field but keeps the page exactly as it
-    // was — no lockout, no counter. This guards a page from a passer-by,
-    // and pretending otherwise would only lock out the owner.
-    setWrong(!ok);
-    setPassword("");
+    if (!password || busy) return;
+    setBusy(true);
+    try {
+      const ok = await unlockHiddenBookmarks(password);
+      setWrong(!ok);
+    } catch {
+      setWrong(true);
+    } finally {
+      setPassword("");
+      setBusy(false);
+    }
   }
 
   return (
@@ -99,9 +102,6 @@ function LockScreen() {
         {t("Unlock")}
       </button>
 
-      {/* A forgotten password used to leave this page shut for good. The way
-          out deletes what was hidden rather than revealing it (see
-          `reset_hidden_bookmarks`), and says so before doing anything. */}
       {resetting ? (
         <div className={styles.lockReset}>
           <p className={styles.lockNote}>
@@ -129,11 +129,6 @@ function LockScreen() {
   );
 }
 
-/** Sets, changes or clears the password, in place at the top of the page.
- *
- * The current password is asked for whenever one exists — otherwise anyone
- * who found the page already unlocked could change the password to one its
- * owner doesn't know, or lift it entirely. */
 function PasswordForm({
   enabled,
   mode,
@@ -156,9 +151,6 @@ function PasswordForm({
       return;
     }
     try {
-      // Removing sends no new password at all, which is what clears the
-      // lock; the current one is still required, so nobody who merely found
-      // the page open can lift it.
       await setHiddenLockPassword(enabled ? current : null, removing ? null : next || null);
       onDone();
     } catch (err) {
@@ -224,9 +216,6 @@ function PasswordForm({
           {t("This page will open without asking for anything, and the hidden bookmarks come back to the manager and the address bar. They stay hidden from the bookmarks bar – removing the password doesn’t unhide anything.")}
         </p>
       ) : (
-        // Said plainly rather than buried: this hides a page, it does not
-        // encrypt anything, and a password nobody can recover is a password
-        // worth writing down somewhere safe.
         <p className={styles.lockNote}>
           {t("Keeps these bookmarks off the browser’s own pages. It doesn’t encrypt them – anyone with access to this computer’s files can still read them. There is no way to recover a forgotten password.")}
         </p>
@@ -235,14 +224,6 @@ function PasswordForm({
   );
 }
 
-/** Files hidden bookmarks into a folder, or out of one — the same control
- * the bookmarks manager uses, on the same folders. Hiding and filing are
- * different questions ("off the bar" versus "which pile"), so a bookmark can
- * be both, and this page is the only place the hidden ones can be sorted.
- *
- * The two kinds of folder are separated rather than mixed: a private folder
- * only exists on this page, an ordinary one is listed in the manager and on
- * the bar, and which one you are filing into is the whole difference. */
 function FolderPicker({
   urls,
   value,
@@ -295,8 +276,6 @@ function FolderPicker({
   );
 }
 
-/** One hidden bookmark — the same markup whether it stands alone or sits
- * inside an expanded site group. */
 function Row({
   bookmark,
   folders,
@@ -307,11 +286,10 @@ function Row({
   nested?: boolean;
 }) {
   const label = bookmark.title || hostOf(bookmark.url);
+  const Row = (isBookmarklet(bookmark.url) ? "div" : "a") as "a";
   return (
-    <a
+    <Row
       className={nested ? `${styles.row} ${styles.rowNested}` : styles.row}
-      // Never a `javascript:` href: a click would run it in this page, on the
-      // app's own origin. See BookmarksPage.
       href={isBookmarklet(bookmark.url) ? undefined : bookmark.url}
     >
       <Favicon url={bookmark.url} size={16} />
@@ -350,10 +328,6 @@ function Row({
         <Undo2 size={13} strokeWidth={2.25} />
         {t("Restore")}
       </button>
-      {/* Deleting for real, the same as the bookmarks manager's own row
-          button — hiding is where the caution belongs, and a hidden
-          bookmark you have decided against should not have to be restored
-          first just to be thrown away. */}
       <button
         type="button"
         className={styles.remove}
@@ -367,39 +341,20 @@ function Row({
       >
         <Trash2 size={13} strokeWidth={2.25} />
       </button>
-    </a>
+    </Row>
   );
 }
 
-/** The other side of the bookmarks bar's hide button: every bookmark taken
- * off that bar, with the one action that matters — putting it back.
- *
- * Grouped by site through the same `groupBookmarksBySite` the bar and the
- * bookmarks manager use, so a site's bookmarks are bucketed identically
- * everywhere: hiding the `youtube.com` chip puts ten bookmarks here, and
- * they arrive as one `youtube.com` row that restores as one chip again.
- *
- * Deliberately does nothing else. This is not a second bookmarks manager: a
- * hidden bookmark is still in the manager, still found by the address bar
- * and still in an export, so "open" and "restore" are all this page owes.
- * It exists so that hiding never means losing track of something. */
 export function HiddenPage() {
   useTheme();
-  // Confirmations and the rename box in the page's own style — see useDialogs.
   const dialogs = useDialogs();
-  // A row's pencil asks for the rename box here (see lib/bookmarkRename.ts).
   useBookmarkRename(dialogs.prompt);
 
-  // Live via the "bookmarks-changed" event, so restoring one row updates the
-  // list under it without a refetch here. While a password is set and not
-  // entered, hidden bookmarks never reach this page at all — the filtering
-  // happens in Rust (see commands/bookmarks.rs), so what arrives here is
-  // simply empty rather than secretly present.
   const hidden = useBookmarks().filter((b) => b.hidden);
 
   const [folders, setFolders] = useState<BookmarkFolder[]>([]);
   useEffect(() => {
-    void getBookmarkFolders().then(setFolders);
+    void getBookmarkFolders().then(setFolders).catch(() => undefined);
     const unlisten = listen<BookmarkFolder[]>("bookmark-folders-changed", (e) =>
       setFolders(e.payload),
     );
@@ -408,17 +363,10 @@ export function HiddenPage() {
     };
   }, []);
 
-  // Private folders belong to this page: made here, filled here, listed
-  // nowhere else. Shown even when empty — unlike the ordinary folders below,
-  // there is no other page where an empty one could be seen, and a folder
-  // that vanished until something was put in it would be impossible to fill.
   const privateGroups = folders
     .filter((folder) => folder.hidden)
     .map((folder) => ({ folder, bookmarks: hidden.filter((b) => b.folderId === folder.id) }));
 
-  // Ordinary folders that happen to hold something hidden. This page answers
-  // "what did I take off the bar?", so an empty one here would be a row about
-  // nothing — the manager is where those folders are kept and made.
   const folderGroups = folders
     .filter((folder) => !folder.hidden)
     .map((folder) => ({ folder, bookmarks: hidden.filter((b) => b.folderId === folder.id) }))
@@ -431,34 +379,26 @@ export function HiddenPage() {
 
   const [lock, setLock] = useState<HiddenLockStatus | null>(null);
   useEffect(() => {
-    // Asks on *every* open, not once per browser run: closing the lock as
-    // this page mounts means a password entered an hour ago in another tab
-    // doesn't hand the next person a page already open. It also re-hides
-    // the bookmarks everywhere else at the same time, since the lock is one
-    // piece of state — which is the honest reading of "always ask".
-    void getHiddenLockStatus().then(async (status) => {
-      if (status.enabled && status.unlocked) {
-        await lockHiddenBookmarks();
-        setLock({ ...status, unlocked: false });
-        return;
-      }
-      setLock(status);
-    });
+    void getHiddenLockStatus()
+      .then(async (status) => {
+        if (status.enabled && status.unlocked) {
+          await lockHiddenBookmarks();
+          setLock({ ...status, unlocked: false });
+          return;
+        }
+        setLock(status);
+      })
+      .catch(() => setLock({ enabled: true, unlocked: false }));
     const unlisten = listen<HiddenLockStatus>("hidden-lock-changed", (e) => setLock(e.payload));
     return () => {
       void unlisten.then((fn) => fn());
     };
   }, []);
 
-  // Which password form is open, if any — setting/changing one, or lifting
-  // it entirely.
   const [passwordMode, setPasswordMode] = useState<"change" | "remove" | null>(null);
 
-  // Groups start collapsed: the whole point of grouping is that a site with
-  // ten hidden pages takes one row until you ask for more.
   const [expandedSites, setExpandedSites] = useState<Set<string>>(new Set());
 
-  // Making a private folder, from this page and only this page.
   const [newFolderName, setNewFolderName] = useState<string | null>(null);
   const [folderError, setFolderError] = useState<string | null>(null);
 
@@ -468,8 +408,6 @@ export function HiddenPage() {
     if (!name) return;
     try {
       const folder = await createBookmarkFolder(name, true);
-      // Opened straight away: it is empty, and the thing to do next is put
-      // something in it, which happens inside the group.
       setExpandedSites((prev) => new Set(prev).add(folder.id));
       setNewFolderName(null);
       setFolderError(null);
@@ -498,9 +436,6 @@ export function HiddenPage() {
     });
   }
 
-  // Nothing at all until the lock's state is known: rendering the list for
-  // one frame and then replacing it with a lock screen would show exactly
-  // what the lock exists to withhold.
   if (lock === null) return <div className={styles.page} />;
   if (lock.enabled && !lock.unlocked) {
     return (
@@ -527,9 +462,6 @@ export function HiddenPage() {
     <div className={styles.page}>
       {dialogs.dialog}
       <div className={styles.header}>
-        {/* This page is reached from the bookmarks manager's sidebar, in the
-            same tab — so it owes a way back rather than leaving the browser
-            Back button as the only exit. */}
         <a
             className={styles.back}
             href="bookmarks.html"
@@ -547,9 +479,6 @@ export function HiddenPage() {
         </span>
         {passwordMode === null && (
           <div className={styles.headerActions}>
-            {/* Closing the lock again without leaving the page: the reason to
-                have a password at all is usually someone about to borrow the
-                machine. */}
             {lock.enabled && (
               <button
                 type="button"
@@ -568,9 +497,6 @@ export function HiddenPage() {
               {lock.enabled ? <Lock size={13} strokeWidth={2.25} /> : <LockOpen size={13} strokeWidth={2.25} />}
               {lock.enabled ? t("Change password") : t("Set a password")}
             </button>
-            {/* Its own button rather than "change it to nothing": taking the
-                password off is a thing people decide to do, and it should
-                not have to be discovered by leaving a field blank. */}
             {lock.enabled && (
               <button
                 type="button"
@@ -593,9 +519,6 @@ export function HiddenPage() {
         />
       )}
 
-      {/* Private folders, and the way to make one. Above everything else
-          because it is the arrangement this page offers: without it, taking
-          twenty things off the bar leaves twenty things in one list. */}
       <div className={styles.sectionBar}>
         <FolderLock size={15} strokeWidth={2.25} className={styles.sectionIcon} />
         <span className={styles.sectionTitle}>{t("Private folders")}</span>
@@ -683,11 +606,6 @@ export function HiddenPage() {
                 >
                   <Pencil size={13} strokeWidth={2.25} />
                 </button>
-                {/* The way back out: the folder stops being private, moves to
-                    the manager, and everything in it goes back on the bar.
-                    Restoring one bookmark at a time also works — that takes
-                    it out of the folder, since a bookmark on the bar cannot
-                    live in a folder that exists to keep things off it. */}
                 <button
                   type="button"
                   className={styles.restore}
@@ -712,9 +630,6 @@ export function HiddenPage() {
                   <LockOpen size={13} strokeWidth={2.25} />
                   {t("Unhide")}
                 </button>
-                {/* Deletes the folder, never its contents — they stay hidden,
-                    just no longer filed. Said in the prompt, because "delete"
-                    next to a list of bookmarks reads as deleting them. */}
                 <button
                   type="button"
                   className={styles.remove}
@@ -810,8 +725,6 @@ export function HiddenPage() {
         })}
 
         {groups.map((group) => {
-          // A site with a single hidden bookmark is just a row — wrapping one
-          // entry in a collapsible folder is pure ceremony.
           if (group.bookmarks.length === 1) {
             return (
               <Row key={group.bookmarks[0].id} bookmark={group.bookmarks[0]} folders={folders} />
@@ -843,9 +756,6 @@ export function HiddenPage() {
                   folders={folders}
                   label={t("Folder for all {0} bookmarks", { 0: group.site })}
                 />
-                {/* Restoring the whole site in one go, because hiding it
-                    happened in one go — the chip on the bar is what was
-                    clicked, and this is that chip. */}
                 <button
                   type="button"
                   className={styles.restore}
@@ -856,9 +766,6 @@ export function HiddenPage() {
                   <Undo2 size={13} strokeWidth={2.25} />
                   {t("Restore all")}
                 </button>
-                {/* Asks first, unlike the per-row delete: this one throws
-                    away several bookmarks at once, and the rows it would
-                    take are collapsed out of sight while it is clicked. */}
                 <button
                   type="button"
                   className={styles.remove}

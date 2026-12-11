@@ -1,8 +1,6 @@
 import path from "node:path";
 import { readJson, writeJsonDeferred } from "../storage/atomicFile";
 
-// Port of src-tauri/src/downloads/storage.rs. Same file (downloads.json) and same shape.
-
 export type DownloadState = "inProgress" | "paused" | "interrupted" | "completed" | "failed" | "cancelled";
 export type DownloadSource = "direct" | "hls" | "dash" | "page";
 
@@ -16,18 +14,15 @@ export interface DownloadEntry {
   receivedBytes: number;
   totalBytes: number | null;
   supportsRange: boolean | null;
-  /** Transferred by the engine itself and so neither paused nor resumed from the page. */
   byEngine: boolean;
   source: DownloadSource;
   error: string | null;
   detail: string | null;
   note: string | null;
   pageUrl: string | null;
-  /** Never written to disk: a private tab's downloads are forgotten with it. */
   incognito: boolean;
 }
 
-/** What Electron needs to carry on an interrupted download, kept for the one that can be resumed. */
 export interface ResumeData {
   urlChain: string[];
   mimeType: string;
@@ -56,7 +51,6 @@ export class DownloadsStore {
     this.entries = stored.map((s) => {
       const entry = fill(s);
       if (s.resume) this.resumeData.set(entry.id, s.resume);
-      // A download that was running when the browser closed did not finish.
       if (entry.state === "inProgress") {
         entry.state = entry.byEngine ? "failed" : "interrupted";
         changed = true;
@@ -67,14 +61,17 @@ export class DownloadsStore {
     if (changed) this.save();
   }
 
-  /** Starts a record for a new download and returns its id. */
   start(url: string, filename: string, filePath: string, incognito: boolean): string {
     const id = String(++this.nextId);
     this.entries.push({
       id, url, filename, path: filePath, state: "inProgress", startedAt: Date.now(), receivedBytes: 0, totalBytes: null,
       supportsRange: null, byEngine: false, source: "direct", error: null, detail: null, note: null, pageUrl: null, incognito,
     });
-    if (this.entries.length > MAX_ENTRIES) this.entries.splice(0, this.entries.length - MAX_ENTRIES);
+    for (let i = 0; this.entries.length > MAX_ENTRIES && i < this.entries.length; ) {
+      if (isFinished(this.entries[i])) this.resumeData.delete(this.entries.splice(i, 1)[0].id);
+      else i++;
+    }
+    while (this.entries.length > MAX_ENTRIES) this.resumeData.delete(this.entries.shift()!.id);
     this.save();
     return id;
   }
@@ -84,7 +81,6 @@ export class DownloadsStore {
     return e ? { ...e } : undefined;
   }
 
-  /** Newest first. */
   list(): DownloadEntry[] {
     return this.entries.map((e) => ({ ...e })).reverse();
   }
@@ -100,7 +96,6 @@ export class DownloadsStore {
     this.edit(id, (e) => void (e.state = state));
   }
 
-  /** Progress ticks are frequent and are not written; the next state change saves them. */
   updateProgress(id: string, receivedBytes: number, totalBytes: number | null): void {
     this.edit(id, (e) => {
       e.receivedBytes = receivedBytes;
@@ -117,6 +112,13 @@ export class DownloadsStore {
       e.error = error;
       e.detail = detail;
     }, false);
+  }
+
+  setSource(id: string, source: DownloadSource, pageUrl: string | null): void {
+    this.edit(id, (e) => {
+      e.source = source;
+      e.pageUrl = pageUrl;
+    });
   }
 
   setNote(id: string, note: string | null): void {
@@ -153,21 +155,30 @@ export class DownloadsStore {
   }
 
   clear(): DownloadEntry[] {
-    const removed = this.entries;
-    this.entries = [];
-    this.resumeData.clear();
+    const removed = this.entries.filter(isFinished);
+    this.entries = this.entries.filter((e) => !isFinished(e));
+    for (const e of removed) this.resumeData.delete(e.id);
     this.save();
     return removed;
   }
 
-  /** Removes every entry that started at or after `sinceMs`; returns them. */
   clearSince(sinceMs: number): DownloadEntry[] {
-    const removed = this.entries.filter((e) => e.startedAt >= sinceMs);
+    const doomed = (e: DownloadEntry) => e.startedAt >= sinceMs && isFinished(e);
+    const removed = this.entries.filter(doomed);
     if (removed.length > 0) {
-      this.entries = this.entries.filter((e) => e.startedAt < sinceMs);
+      this.entries = this.entries.filter((e) => !doomed(e));
       for (const e of removed) this.resumeData.delete(e.id);
       this.save();
     }
+    return removed;
+  }
+
+  removeWhere(doomed: (e: DownloadEntry) => boolean): DownloadEntry[] {
+    const removed = this.entries.filter(doomed);
+    if (removed.length === 0) return removed;
+    this.entries = this.entries.filter((e) => !doomed(e));
+    for (const e of removed) this.resumeData.delete(e.id);
+    this.save();
     return removed;
   }
 
@@ -188,6 +199,8 @@ export class DownloadsStore {
   }
 }
 
+const isFinished = (e: DownloadEntry): boolean => e.state === "completed" || e.state === "failed" || e.state === "cancelled";
+
 const STATES = new Set<string>(["inProgress", "paused", "interrupted", "completed", "failed", "cancelled"]);
 const SOURCES = new Set<string>(["direct", "hls", "dash", "page"]);
 
@@ -197,7 +210,6 @@ function isStored(v: unknown): v is Stored {
     && typeof e.path === "string" && STATES.has(e.state) && typeof e.startedAt === "number";
 }
 
-/** A row from an older file lacks the newer fields; give them the defaults the Rust loader gave. */
 function fill(s: Stored): DownloadEntry {
   const str = (v: unknown) => (typeof v === "string" ? v : null);
   return {

@@ -1,0 +1,5 @@
+bergamot-translator (WebAssembly build) - Mozilla Public License 2.0
+https://github.com/browsermt/bergamot-translator
+The files bergamot-translator-worker.js, bergamot-translator-worker.wasm and translator-worker.cjs
+come from the npm package @browsermt/bergamot-translator 0.4.9. translator-worker.cjs has two lines
+changed (marked in its header). MPL-2.0 text: https://www.mozilla.org/MPL/2.0/

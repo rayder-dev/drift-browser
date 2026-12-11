@@ -1,9 +1,3 @@
-/**
- * Every interface string in the source has a Russian translation, with the
- * same placeholders. Scans the files that import the i18n module for
- * literal `t("…")` and `tn(n, "…", "…")` calls — which is also why those
- * calls must be given string literals, never variables.
- */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -19,7 +13,6 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-// A double-quoted, single-quoted or backtick (no interpolation) literal.
 const LITERAL = "\"((?:[^\"\\\\]|\\\\.)*)\"|'((?:[^'\\\\]|\\\\.)*)'|`([^`$]*)`";
 const T_CALL = new RegExp("\\b(?:t|N_)\\(\\s*(?:" + LITERAL + ")", "g");
 const TN_CALL = new RegExp(

@@ -1,7 +1,6 @@
 import { Cdp, Signal } from "./cdp";
 import { HIGHLIGHT_CONFIG, type DomNode, type Payload } from "./protocol";
 
-/** A node of the inspected document, as the Elements tree keeps it. */
 export interface DNode {
   id: number;
   parentId?: number;
@@ -12,7 +11,6 @@ export interface DNode {
   value: string;
   attrs: [string, string][];
   childCount: number;
-  /** Child ids once loaded; undefined until the protocol has sent them. */
   children?: number[];
   shadowRoots: number[];
   shadowRootType?: string;
@@ -25,11 +23,9 @@ export interface DNode {
   publicId?: string;
 }
 
-/** One line of the Elements tree. */
 export interface Row {
   id: number;
   depth: number;
-  /** The closing tag of an expanded element. */
   closing?: boolean;
 }
 
@@ -51,15 +47,11 @@ export function isVoidElement(node: DNode): boolean {
 export class DomModel {
   readonly changed = new Signal();
   readonly selectionChanged = new Signal();
-  /** Bumped whenever something that could change the selected element's
-   * styles happens. */
   readonly stylesChanged = new Signal();
   nodes = new Map<number, DNode>();
   rootId?: number;
   expanded = new Set<number>();
   selectedId: number | null = null;
-  /** When each node last changed — for the brief flash Chrome gives a
-   * node the page just modified. */
   modifiedAt = new Map<number, number>();
   private loading: Promise<void> | null = null;
   private wanted = false;
@@ -219,7 +211,6 @@ export class DomModel {
     for (const child of this.childIds(node)) this.forget(child);
   }
 
-  /** Everything shown under a node, in Chrome's order. */
   childIds(node: DNode): number[] {
     const ids: number[] = [];
     if (node.templateContent !== undefined) ids.push(node.templateContent);
@@ -242,8 +233,6 @@ export class DomModel {
     );
   }
 
-  /** The single short text child an element shows inline, as in
-   * `<title>Example</title>`, if it has one. */
   inlineText(node: DNode): string | null {
     if (node.type !== ELEMENT_NODE || node.shadowRoots.length > 0 || Object.keys(node.pseudo).length > 0) return null;
     if (!node.children || node.children.length !== 1 || node.childCount !== 1) return null;
@@ -261,7 +250,6 @@ export class DomModel {
           const { root } = await this.cdp.send("DOM.getDocument", { depth: 2, pierce: true });
           this.nodes.clear();
           this.rootId = this.register(root);
-          // Open on <html> and <body>, with <body> selected, as Chrome does.
           const doc = this.nodes.get(this.rootId);
           const html = doc?.children?.map((id) => this.nodes.get(id)).find((n) => n?.localName === "html");
           if (html) {
@@ -296,7 +284,6 @@ export class DomModel {
     this.changed.notifySoon();
   }
 
-  /** Expands a node and everything under it. */
   async expandAll(id: number) {
     await this.cdp.send("DOM.requestChildNodes", { nodeId: id, depth: -1, pierce: true }).catch(() => {});
     const walk = (nodeId: number) => {
@@ -322,7 +309,6 @@ export class DomModel {
       this.childIds(node).forEach((child) => visit(child, depth + 1));
       if (node.type === ELEMENT_NODE) rows.push({ id, depth, closing: true });
     };
-    // The document itself is not a row; its children are the top level.
     this.childIds(root).forEach((id) => visit(id, 0));
     return rows;
   }
@@ -335,7 +321,6 @@ export class DomModel {
     this.changed.notifySoon();
   }
 
-  /** Expands every ancestor of `id` and selects it. */
   reveal(id: number) {
     let parent = this.nodes.get(id)?.parentId;
     while (parent !== undefined) {
@@ -377,7 +362,6 @@ export class DomModel {
     return node.attrs.find(([n]) => n === name)?.[1];
   }
 
-  /** `div#id.class`, the label Chrome uses in breadcrumbs. */
   label(node: DNode): string {
     if (node.type !== ELEMENT_NODE) return node.name.toLowerCase();
     if (node.pseudoType) return `::${node.pseudoType}`;
@@ -386,8 +370,6 @@ export class DomModel {
     return node.localName + (id ? `#${id}` : "") + classes.map((c) => `.${c}`).join("");
   }
 
-  /** A selector that matches this element, as short as Chrome's "Copy
-   * selector". */
   selector(id: number): string {
     const parts: string[] = [];
     let node = this.nodes.get(id);
@@ -426,8 +408,6 @@ export class DomModel {
     }
     return "/" + parts.join("/");
   }
-
-  // ---- edits --------------------------------------------------------------
 
   private async edit(method: string, params: object): Promise<Payload> {
     const result = await this.cdp.send(method, params);

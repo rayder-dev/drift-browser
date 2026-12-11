@@ -20,8 +20,6 @@ function press(
 }
 
 describe("shortcutForEvent", () => {
-  // On the Russian layout `e.key` is the Cyrillic character the key types;
-  // the physical key is what identifies the shortcut there.
   it("matches by physical key on a non-Latin layout", () => {
     const ru = (key: string, code: string, shift = false) =>
       shortcutForEvent({ key, code, ctrlKey: true, shiftKey: shift, metaKey: false, altKey: false });
@@ -40,7 +38,6 @@ describe("shortcutForEvent", () => {
   });
 
   it("keeps the printed letter on a Latin layout", () => {
-    // AZERTY: the key labelled "a" sits where QWERTY has "q".
     expect(shortcutForEvent({ key: "a", code: "KeyQ", ctrlKey: true, shiftKey: false, metaKey: false })).toBeNull();
     expect(shortcutForEvent({ key: "w", code: "KeyZ", ctrlKey: true, shiftKey: false, metaKey: false })).toBe("close-tab");
   });
@@ -54,10 +51,6 @@ describe("shortcutForEvent", () => {
     expect(press("t", { ctrl: false, meta: true })).toBe("new-tab");
   });
 
-  // Windows delivers AltGr as Ctrl+Alt, so on layouts that type ordinary
-  // characters with it (Polish ł = AltGr+L, Croatian ] = AltGr+P) these
-  // arrive looking exactly like browser shortcuts. None of this app's
-  // combos use Alt, so Alt held means the keystroke belongs to the page.
   it("ignores AltGr combos so non-US layouts can type", () => {
     expect(press("ł", { alt: true })).toBeNull();
     expect(press("l", { alt: true })).toBeNull();
@@ -76,7 +69,6 @@ describe("shortcutForEvent", () => {
     expect(press("W")).toBe("close-tab");
   });
 
-  /** The core gap the audit found: none of these existed at either layer. */
   it.each([
     ["t", "new-tab"],
     ["w", "close-tab"],
@@ -104,11 +96,10 @@ describe("shortcutForEvent", () => {
     expect(press("0")).toBe("zoom-reset");
     expect(press("=")).toBe("zoom-in");
     expect(press("+")).toBe("zoom-in");
+    expect(press("+", { shift: true })).toBe("zoom-in");
     expect(press("-")).toBe("zoom-out");
   });
 
-  /** Ctrl+T must not shadow Ctrl+Shift+T — the reason Shift is looked up in
-   * its own table rather than checked after the fact. */
   it("does not let Ctrl+T shadow Ctrl+Shift+T", () => {
     expect(press("t")).toBe("new-tab");
     expect(press("t", { shift: true })).toBe("reopen-closed-tab");

@@ -3,18 +3,12 @@
   var S = { button: null, bubble: null, text: '', enabled: true };
   window.__driftSel = S;
 
-  // Drift's own accent and surfaces, light or dark with the system, until
-  // the browser answers a first request: its reply carries the theme's
-  // actual colours (`palette`), which then replace these for this page --
-  // the bubble drawn in whatever theme, preset or custom colours are on.
   var DARK = !(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
   var ACCENT = DARK ? '#8aa0f8' : '#3454d1';
   var BG = DARK ? '#26282e' : '#ffffff';
   var FG = DARK ? '#ecedef' : '#1b1e24';
   var BORDER = DARK ? '#3a3d45' : '#d9dde3';
 
-  // Relative luminance of a `#rgb`/`#rrggbb` colour, or null for anything
-  // else (rgb(), names): only used to pick the shadow strength.
   function isDarkColour(c) {
     var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c || '');
     if (!m) { return null; }
@@ -29,8 +23,6 @@
     var dark = isDarkColour(BG);
     if (dark !== null) { DARK = dark; }
   }
-  // Only for the two words shown before the browser has answered; after
-  // that the reply says which interface language to use.
   var RU = /^ru/i.test(navigator.language || '');
 
   function remove(node) {
@@ -43,8 +35,6 @@
   }
 
   function baseStyle(el) {
-    // `all: initial` first: the page's own CSS would otherwise inherit into
-    // this and can make it invisible, enormous, or positioned somewhere else.
     el.style.cssText =
       'all: initial; position: absolute; z-index: 2147483647;' +
       'font: 13px/1.45 -apple-system, Segoe UI, Roboto, sans-serif;' +
@@ -63,7 +53,6 @@
     b.style.left = (window.scrollX + rect.left) + 'px';
     b.style.top = (window.scrollY + rect.bottom + 6) + 'px';
     b.addEventListener('mousedown', function (e) {
-      // mousedown, not click: a click would first collapse the selection.
       e.preventDefault();
       e.stopPropagation();
       request(text, rect);
@@ -72,8 +61,6 @@
     S.button = b;
   }
 
-  // "Russian", "English" in the reader's interface language, capitalised –
-  // `Intl.DisplayNames` gives Russian names in lower case.
   function langName(code, ui) {
     try {
       var n = new Intl.DisplayNames([ui], { type: 'language' }).of(code) || code;
@@ -81,9 +68,6 @@
     } catch (e) { return code; }
   }
 
-  // `heading` is the direction ("Russian → English"): without it the bubble
-  // showed a bare string and gave no way to tell what had been detected, or
-  // why a phrase came back unchanged.
   function showBubble(rect, content, muted, heading) {
     clear();
     var d = document.createElement('div');
@@ -107,7 +91,6 @@
     d.appendChild(body);
     d.style.left = (window.scrollX + rect.left) + 'px';
     d.style.top = (window.scrollY + rect.bottom + 6) + 'px';
-    // Clicks inside must not dismiss it, or the text cannot be selected.
     d.addEventListener('mousedown', function (e) { e.stopPropagation(); });
     (document.body || document.documentElement).appendChild(d);
     S.bubble = d;
@@ -119,8 +102,6 @@
     showBubble(rect, RU ? 'Перевод…' : 'Translating…', true);
     try {
       var lang = (document.documentElement && document.documentElement.lang) || null;
-      // The paragraph the selection sits in: a word or two is too little to
-      // tell its language from, the text around it usually is not.
       var context = null;
       try {
         var node = window.getSelection().anchorNode;
@@ -128,7 +109,7 @@
         var block = el && el.closest('p, li, td, blockquote, article, section, div');
         if (block) { context = (block.textContent || '').slice(0, 1000); }
       } catch (e) {}
-      window.__TAURI__.core
+      window.__DRIFT__.core
         .invoke('plugin:page-bridge|request_selection_translation', { text: text, lang: lang, context: context })
         .then(function (out) {
           if (S.text !== text) { return; }
@@ -155,7 +136,6 @@
 
   document.addEventListener('mouseup', function (e) {
     if (!S.enabled) { return; }
-    // Ignore clicks on our own UI.
     if (S.button && S.button.contains(e.target)) { return; }
     if (S.bubble && S.bubble.contains(e.target)) { return; }
 
@@ -163,7 +143,6 @@
       var sel = window.getSelection();
       if (!sel || sel.isCollapsed) { clear(); return; }
       var text = sel.toString().trim();
-      // Two characters of nothing is a stray double-click, not a request.
       if (text.length < 2 || !/[\p{L}]{2}/u.test(text)) { clear(); return; }
       var range = sel.getRangeAt(0);
       var rect = range.getBoundingClientRect();

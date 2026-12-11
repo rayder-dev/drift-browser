@@ -1,11 +1,4 @@
-/* The developer tools: docked beside or below the page (App.tsx reserves
-   the room on the content webview), never floating over it. Dense like
-   Chrome's tools — 12px text, 22px rows — but drawn from the browser's own
-   theme tokens, so it follows light, dark and custom themes. */
-
 .panel {
-  /* Code colours: a fixed hue pulled toward the theme's text colour, so
-     they darken on light themes and lighten on dark ones by themselves. */
   --dt-keyword: color-mix(in srgb, #a626a4 62%, var(--text-primary));
   --dt-string: color-mix(in srgb, #b4401c 62%, var(--text-primary));
   --dt-number: color-mix(in srgb, #1c6dd0 62%, var(--text-primary));
@@ -100,8 +93,6 @@
   cursor: ns-resize;
 }
 
-/* ---- layout ---------------------------------------------------------------- */
-
 .tools,
 .fill,
 .panes,
@@ -193,8 +184,6 @@
 .dividerH:hover {
   background: var(--accent);
 }
-
-/* ---- the main bar ---------------------------------------------------------------- */
 
 .mainBar {
   display: flex;
@@ -300,8 +289,6 @@
   display: flex;
   gap: 2px;
 }
-
-/* ---- toolbars and controls ---------------------------------------------------------- */
 
 .toolbar {
   display: flex;
@@ -613,8 +600,6 @@
   color: color-mix(in srgb, var(--status-red) 80%, var(--text-primary));
 }
 
-/* ---- context menus ------------------------------------------------------------------ */
-
 .menu {
   position: fixed;
   z-index: 50;
@@ -687,8 +672,6 @@
   font-family: var(--font-mono);
   white-space: pre;
 }
-
-/* ---- lists and grids --------------------------------------------------------------------- */
 
 .vlist {
   flex: 1;
@@ -775,8 +758,6 @@
   text-align: right;
   justify-content: flex-end;
 }
-
-/* ---- values ------------------------------------------------------------------------------- */
 
 .vString {
   color: var(--dt-string);
@@ -898,8 +879,6 @@
   color: var(--accent) !important;
 }
 
-/* ---- Console -------------------------------------------------------------------------------- */
-
 .consoleList {
   flex: 1;
   min-height: 0;
@@ -984,9 +963,19 @@
 .consoleMeta {
   display: flex;
   gap: 8px;
-  flex-shrink: 0;
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 35%;
+  overflow: hidden;
   font-family: var(--font-ui);
   font-size: 11px;
+}
+
+.consoleMeta > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .consoleTime {
@@ -1166,8 +1155,6 @@
 .suggestItemActive {
   background: var(--accent-soft);
 }
-
-/* ---- Elements --------------------------------------------------------------------------------- */
 
 .domTreeBox {
   display: flex;
@@ -1575,8 +1562,6 @@
   font-family: var(--font-mono);
 }
 
-/* ---- Network ----------------------------------------------------------------------------------- */
-
 .netName {
   font-family: var(--font-ui);
 }
@@ -1796,8 +1781,6 @@
   white-space: pre-wrap;
 }
 
-/* ---- code ------------------------------------------------------------------------------------- */
-
 .code {
   display: flex;
   flex: 1;
@@ -1946,8 +1929,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-/* ---- Sources ----------------------------------------------------------------------------------- */
 
 .navigator {
   border-right: 1px solid var(--border-soft);
@@ -2339,8 +2320,6 @@
   background: var(--accent-soft);
 }
 
-/* ---- Application ------------------------------------------------------------------------------- */
-
 .appContent {
   display: flex;
   flex-direction: column;
@@ -2434,8 +2413,6 @@
   min-width: 0;
   overflow: hidden;
 }
-
-/* ---- Performance & Memory ---------------------------------------------------------------------- */
 
 .monitorGrid {
   display: grid;
@@ -2686,8 +2663,6 @@
   min-height: 0;
   overflow: auto;
 }
-
-/* ---- Rendering & device mode --------------------------------------------------------------------- */
 
 .rendering {
   flex: 1;

@@ -14,7 +14,6 @@ dist-ssr
 
 # Rust build artifacts
 target/
-src-tauri/target/
 
 # Editor directories and files
 .vscode/*
@@ -27,3 +26,12 @@ src-tauri/target/
 *.sln
 *.sw?
 dist-electron/
+release/
+
+# Local files that are not part of the project
+*.whl
+*.lnk
+electron-proto/
+.claude/
+.impeccable/
+design/

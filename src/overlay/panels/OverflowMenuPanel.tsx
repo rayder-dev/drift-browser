@@ -1,12 +1,14 @@
 import { ReactNode, useEffect, useRef } from "react";
-import { emitTo } from "@tauri-apps/api/event";
+import { emitTo } from "@ipc/event";
 import {
+  Activity,
   BookOpen,
   Camera,
   Code,
   Download,
   ExternalLink,
   History,
+  Info,
   Keyboard,
   Library,
   Printer,
@@ -26,8 +28,8 @@ import {
   PERMISSIONS_URL,
   SAVED_ARTICLES_URL,
   SETTINGS_URL,
-} from "../../lib/tauriApi";
-import { useDownloadActivity } from "../../lib/downloadActivity";
+} from "../../lib/ipcApi";
+import { useDownloadDot } from "../../lib/downloadActivity";
 import styles from "../../components/Toolbar/OverflowMenu.module.css";
 import { t } from "../../i18n";
 import { windowLabel } from "../../lib/windowLabel";
@@ -36,9 +38,6 @@ interface MenuItem {
   icon: ReactNode;
   label: string;
   action: () => void;
-  /** Takes both grid columns instead of sharing a row — used for the one
-   * item ("New incognito tab") that reads better as a full-width action
-   * than squeezed to half the tile width. */
   wide?: boolean;
 }
 
@@ -52,16 +51,6 @@ function act(event: string, payload?: Record<string, unknown>) {
   void emitTo(windowLabel(), event, payload);
 }
 
-// Reading mode used to be its own toolbar button; it moved in here (see
-// App.tsx's "toggle-reading-mode" listener) so the toolbar itself only
-// keeps the handful of controls used on every page. Laid out as a labelled
-// two-column grid (OverflowMenu.tsx sizes the overlay window wide enough
-// for it, spanning from the ads/trackers indicator to the profile switcher)
-// rather than one long single-column list, so related items read as a
-// group at a glance instead of needing a divider scanned past.
-/** `webPage` is false on the browser's own pages: "Open as app" and "Add
- * desktop shortcut" made a window and a shortcut for `browser://newtab`
- * there, neither of which could ever open anything. */
 export function OverflowMenuPanel({
   webPage = true,
   incognito = false,
@@ -69,24 +58,12 @@ export function OverflowMenuPanel({
 }: {
   webPage?: boolean;
   incognito?: boolean;
-  /** Closer rows, for a window too short for the usual spacing. */
   compact?: boolean;
 }) {
-  const downloadActive = useDownloadActivity();
+  const downloadDot = useDownloadDot();
   const panelRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  // Tells the toolbar how tall this menu actually is, so the overlay window
-  // can be resized to fit it (see OverflowMenu.tsx). The window is sized
-  // before this renders, from a constant that used to be maintained by
-  // hand — and every item added since put the bottom of the menu a little
-  // further past the edge of it.
-  //
-  // Measured from the *content*, not the panel: the panel is stretched to
-  // the window with `height: 100%`, so its own height only ever reports the
-  // size the window already is. Padding and border are read from the
-  // computed style rather than repeated here, so changing them in the
-  // stylesheet can't quietly reintroduce a clipped menu.
   useEffect(() => {
     const panel = panelRef.current;
     const content = contentRef.current;
@@ -109,15 +86,15 @@ export function OverflowMenuPanel({
           icon: <VenetianMask size={14} strokeWidth={2.25} />,
           label: t("New incognito tab"),
           action: () => act("open-new-tab", { incognito: true }),
-          wide: true,
         },
+        ...(incognito
+          ? []
+          : [{ icon: <RotateCcw size={14} strokeWidth={2.25} />, label: t("Reopen closed tab"), action: () => act("reopen-closed-tab") }]),
       ],
     },
     {
       title: t("Library"),
       items: [
-        // From a private tab the ordinary session's bookmarks, history,
-        // closed tabs and saved articles are not offered.
         ...(incognito
           ? []
           : [
@@ -128,7 +105,7 @@ export function OverflowMenuPanel({
           icon: (
             <span className={styles.itemIcon}>
               <Download size={14} strokeWidth={2.25} />
-              {downloadActive && <span className={styles.downloadDot} />}
+              {downloadDot !== "none" && <span className={`${styles.downloadDot} ${downloadDot === "done" ? styles.downloadDotDone : ""} ${downloadDot === "error" ? styles.downloadDotError : ""}`} />}
             </span>
           ),
           label: t("Downloads"),
@@ -136,30 +113,17 @@ export function OverflowMenuPanel({
         },
         ...(incognito
           ? []
-          : [{ icon: <RotateCcw size={14} strokeWidth={2.25} />, label: t("Reopen closed tab"), action: () => act("reopen-closed-tab") }]),
-        { icon: <ShieldCheck size={14} strokeWidth={2.25} />, label: t("Site permissions"), action: () => act("open-new-tab", { url: PERMISSIONS_URL }) },
-        ...(incognito
-          ? []
           : [{ icon: <Library size={14} strokeWidth={2.25} />, label: t("Saved articles"), action: () => act("open-new-tab", { url: SAVED_ARTICLES_URL }) }]),
       ],
     },
     {
-      title: t("Page tools"),
+      title: t("Site"),
       items: [
+        ...(webPage
+          ? [{ icon: <Info size={14} strokeWidth={2.25} />, label: t("About this site"), action: () => act("open-site-info") }]
+          : []),
+        { icon: <ShieldCheck size={14} strokeWidth={2.25} />, label: t("Site permissions"), action: () => act("open-new-tab", { url: PERMISSIONS_URL }) },
         { icon: <BookOpen size={14} strokeWidth={2.25} />, label: t("Reading mode"), action: () => act("toggle-reading-mode") },
-        { icon: <Camera size={14} strokeWidth={2.25} />, label: t("Take screenshot"), action: () => act("take-screenshot") },
-        {
-          icon: <ScrollText size={14} strokeWidth={2.25} />,
-          label: t("Full-page screenshot"),
-          action: () => act("take-full-page-screenshot"),
-        },
-        // The Insight panel (elements, network, performance, sources) had a
-        // listener in App.tsx and nothing anywhere that fired it: it could
-        // be closed but never opened.
-        { icon: <Code size={14} strokeWidth={2.25} />, label: t("Developer tools"), action: () => act("toggle-insight") },
-        // Both act on whichever tab is active, which this webview has no
-        // way to know — App.tsx supplies the URL and title, same as the
-        // print items above.
         ...(webPage
           ? [
               {
@@ -177,8 +141,14 @@ export function OverflowMenuPanel({
       ],
     },
     {
-      title: t("Print"),
+      title: t("Screenshots and print"),
       items: [
+        { icon: <Camera size={14} strokeWidth={2.25} />, label: t("Take screenshot"), action: () => act("take-area-screenshot") },
+        {
+          icon: <ScrollText size={14} strokeWidth={2.25} />,
+          label: t("Full-page screenshot"),
+          action: () => act("take-full-page-screenshot"),
+        },
         { icon: <Printer size={14} strokeWidth={2.25} />, label: t("Print…"), action: () => act("print-page") },
         { icon: <Printer size={14} strokeWidth={2.25} />, label: t("Save as PDF…"), action: () => act("save-as-pdf") },
       ],
@@ -187,6 +157,8 @@ export function OverflowMenuPanel({
       items: [
         { icon: <Settings size={14} strokeWidth={2.25} />, label: t("Settings"), action: () => act("open-new-tab", { url: SETTINGS_URL }) },
         { icon: <Keyboard size={14} strokeWidth={2.25} />, label: t("Keyboard Shortcuts"), action: () => act("open-shortcuts") },
+        { icon: <Activity size={14} strokeWidth={2.25} />, label: t("Task manager"), action: () => act("open-task-manager") },
+        { icon: <Code size={14} strokeWidth={2.25} />, label: t("Developer tools"), action: () => act("toggle-insight") },
       ],
     },
   ];
@@ -197,8 +169,6 @@ export function OverflowMenuPanel({
       className={styles.menu}
       role="menu"
       data-compact={compact || undefined}
-      // The window is sized to the content, so no scrollbar; it only appears
-      // when the screen is too short for the whole menu.
       style={{ position: "static", inset: "auto", width: "100%", height: "100%", overflowY: "auto", scrollbarWidth: "none" }}
     >
       <div ref={contentRef} style={{ display: "flow-root" }}>
@@ -206,10 +176,10 @@ export function OverflowMenuPanel({
         <div key={i} className={styles.section}>
           {section.title && <span className={styles.sectionTitle}>{section.title}</span>}
           <div className={styles.grid}>
-            {section.items.map((item) => (
+            {section.items.map((item, index) => (
               <button
                 key={item.label}
-                className={item.wide ? `${styles.item} ${styles.itemWide}` : styles.item}
+                className={item.wide || (section.items.length % 2 === 1 && index === section.items.length - 1) ? `${styles.item} ${styles.itemWide}` : styles.item}
                 role="menuitem"
                 onClick={item.action}
               >

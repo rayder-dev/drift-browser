@@ -5,15 +5,10 @@ export type Level = "verbose" | "info" | "warning" | "error";
 
 export interface ConsoleMessage {
   id: number;
-  /** Where it came from: the page's `console`, an uncaught exception, the
-   * browser's own log (network errors, violations), a line typed at the
-   * prompt and its result, or a navigation marker under "Preserve log". */
   kind: "console" | "exception" | "log" | "input" | "result" | "navigation";
   level: Level;
-  /** The console method (`log`, `table`, `startGroup`…) or log source. */
   type: string;
   args: RemoteObject[];
-  /** Plain text, for messages without `args`. */
   text: string;
   url?: string;
   line?: number;
@@ -22,11 +17,8 @@ export interface ConsoleMessage {
   stack?: StackTrace;
   timestamp: number;
   count: number;
-  /** The groups this message sits inside, outermost first. */
   groups: number[];
-  /** Set on a group's own header row. */
   groupCollapsed?: boolean;
-  /** For a `result`: whether it threw. */
   thrown?: boolean;
 }
 
@@ -39,8 +31,6 @@ const API_LEVEL: Record<string, Level> = {
   warning: "warning",
 };
 
-/** A short key two consecutive messages must share to fold into one row
- * with a counter, as Chrome's console does. */
 function signature(m: ConsoleMessage): string {
   const args = m.args
     .map((a) => (a.objectId ? `${a.type}:${a.description ?? ""}` : `${a.type}:${String(a.value ?? a.unserializableValue ?? a.description)}`))
@@ -185,8 +175,6 @@ export class ConsoleModel {
     this.changed.notifySoon();
   }
 
-  /** The Clear button: also tells the page to forget what it would replay
-   * the next time the tools attach. */
   clear() {
     this.clearLocal();
     this.cdp.fire("Runtime.discardConsoleEntries");

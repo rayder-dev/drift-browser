@@ -43,11 +43,9 @@ function saveHistory(history: string[]) {
   try {
     localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-300)));
   } catch {
-    /* not remembered */
+    void 0;
   }
 }
-
-// ---- formatting a message ----------------------------------------------------
 
 const SAFE_STYLE = new Set([
   "color", "background", "background-color", "font-weight", "font-style", "font-size", "font-family",
@@ -55,7 +53,6 @@ const SAFE_STYLE = new Set([
   "border", "border-radius", "line-height", "letter-spacing",
 ]);
 
-/** `%c` styles, limited to what can only change how the text looks. */
 function parseStyle(css: string): CSSProperties {
   const style: Record<string, string> = {};
   for (const declaration of css.split(";")) {
@@ -75,8 +72,6 @@ function asText(obj: RemoteObject): string {
   return obj.unserializableValue ?? obj.description ?? String(obj.value);
 }
 
-/** The message's arguments, with a format string in the first one applied
- * (`%s %d %i %f %o %O %c`), the rest after it. */
 function formatArgs(args: RemoteObject[], session: DevtoolsSession): ReactNode[] {
   const out: ReactNode[] = [];
   let rest = args;
@@ -369,8 +364,6 @@ function matchesFilter(message: ConsoleMessage, filter: string): boolean {
   );
 }
 
-// ---- the pane ------------------------------------------------------------------
-
 export function ConsolePane({ session, active }: { session: DevtoolsSession; active: boolean }) {
   const model = session.console;
   useSignal(model.changed);
@@ -490,8 +483,6 @@ export function ConsolePane({ session, active }: { session: DevtoolsSession; act
   );
 }
 
-// ---- the prompt ------------------------------------------------------------------
-
 function Prompt({
   session,
   contextId,
@@ -515,8 +506,6 @@ function Prompt({
     if (active) area.current?.focus({ preventScroll: true });
   }, [active]);
 
-  // Eager evaluation: the result shown under the prompt while typing, from
-  // a run the page refuses if it would change anything.
   useEffect(() => {
     const code = input.trim();
     if (!code || code.length > 2000) {

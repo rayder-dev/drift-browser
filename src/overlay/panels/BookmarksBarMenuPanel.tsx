@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { emitTo } from "@tauri-apps/api/event";
+import { emitTo } from "@ipc/event";
 import { EyeOff, FolderPlus, Pencil, Trash2 } from "lucide-react";
 import {
   createBookmarkFolder,
@@ -7,28 +7,19 @@ import {
   HIDDEN_URL,
   hideOverlay,
   renameBookmarkFolder,
-} from "../../lib/tauriApi";
+} from "../../lib/ipcApi";
 import styles from "../../components/Toolbar/OverflowMenu.module.css";
 import { t } from "../../i18n";
 import { windowLabel } from "../../lib/windowLabel";
 
-/** What the bookmarks bar knew when it was right-clicked: the folder under the
- * pointer, if it was on a folder's chip. */
 export interface BookmarksBarMenuPayload {
   folderId?: string;
   folderName?: string;
-  /** There are hidden bookmarks (or a password on them) to go to. */
   hasHidden?: boolean;
 }
 
 type Mode = "menu" | "new" | "rename" | "delete";
 
-/**
- * The bookmarks bar's right-click menu: make a folder, and for a folder's own
- * chip also rename or delete it. Making and renaming ask for the name in the
- * menu itself (a dialog would not fit over the bar); deleting asks first,
- * though only the folder goes, never the bookmarks in it.
- */
 export function BookmarksBarMenuPanel({ payload }: { payload: BookmarksBarMenuPayload }) {
   const [mode, setMode] = useState<Mode>("menu");
   const [draft, setDraft] = useState("");
@@ -61,13 +52,14 @@ export function BookmarksBarMenuPanel({ payload }: { payload: BookmarksBarMenuPa
   }
 
   async function remove() {
-    if (payload.folderId) await deleteBookmarkFolder(payload.folderId);
-    void hideOverlay();
+    try {
+      if (payload.folderId) await deleteBookmarkFolder(payload.folderId);
+      void hideOverlay();
+    } catch (err) {
+      setError(typeof err === "string" ? err : t("Couldn’t delete that folder."));
+    }
   }
 
-  // The panel itself, for the name box and the delete question: the menu list
-  // draws its own background, and without one here these floated unframed over
-  // the page.
   const box: React.CSSProperties = {
     display: "flex",
     flexDirection: "column",
@@ -176,8 +168,6 @@ export function BookmarksBarMenuPanel({ payload }: { payload: BookmarksBarMenuPa
         <FolderPlus size={14} strokeWidth={2.25} />
         {t("New folder…")}
       </button>
-      {/* The hidden bookmarks page asks for the password itself when there is
-          one, so this only has to open it. */}
       {payload.hasHidden && (
         <button
           className={styles.item}

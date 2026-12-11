@@ -11,24 +11,10 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { N_ } from "../../i18n";
 
-/** The pages the settings sidebar offers, in the order it lists them.
- *
- * The settings used to be one wall of cards — every group in the browser
- * visible at once, which meant reading the whole page to find one switch and
- * gave the eye nothing to hold on to. These are the headings that wall gets
- * split under; each id is claimed by one or more `<Group id="…">` wrappers
- * in TabSettings.tsx, and only the selected one renders.
- *
- * A group may appear in more than one place in that file: the ids are what
- * decides where a section belongs, not where it happens to sit in the JSX,
- * so a section can be filed under Pages without having to be moved next to
- * the other Pages sections.
- */
 export interface SettingsCategory {
   id: string;
   label: string;
   icon: LucideIcon;
-  /** One line under the heading, saying what is on this page. */
   blurb: string;
 }
 
@@ -85,9 +71,6 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
 
 export const DEFAULT_CATEGORY = SETTINGS_CATEGORIES[0].id;
 
-/** Whether `id` names a page that exists — guards a stale remembered
- * selection or a hand-typed `browser://settings#whatever`, either of which
- * would otherwise leave the page showing nothing at all. */
 export function isSettingsCategory(id: string | null | undefined): boolean {
   return !!id && SETTINGS_CATEGORIES.some((category) => category.id === id);
 }

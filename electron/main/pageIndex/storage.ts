@@ -1,15 +1,8 @@
 import path from "node:path";
 import { cancelDeferred, readJson, writeAtomic, writeJsonDeferred } from "../storage/atomicFile";
 
-// Port of src-tauri/src/page_index/storage.rs. Same file (page_index.json), same shape: the opening
-// text of the pages visited, so "where did I read that" can be answered. Substring search over a
-// bounded corpus, no index engine.
-
-/** Characters of a page kept. */
 export const MAX_TEXT_CHARS = 8000;
-/** Pages kept, oldest dropped first. */
 export const MAX_PAGES = 1500;
-/** Characters of context returned either side of a hit. */
 const SNIPPET_RADIUS = 70;
 const MAX_TITLE_CHARS = 512;
 
@@ -22,12 +15,10 @@ export interface IndexedPage {
 export interface PageTextHit {
   url: string;
   title: string;
-  /** Context around the match, with an ellipsis on whichever side was cut. */
   snippet: string;
   indexedAt: number;
 }
 
-/** A window of text around a match, cut on whole characters (code points, not UTF-16 halves). */
 export function snippetAround(text: string, matchStart: number, matchLen: number): string {
   const chars = Array.from(text);
   const start = Math.max(0, matchStart - SNIPPET_RADIUS);
@@ -39,12 +30,26 @@ export function snippetAround(text: string, matchStart: number, matchLen: number
   return out;
 }
 
-/**
- * Case-insensitive substring match, as (start, length) in characters of the original text.
- * Lowercasing can change a string's length ("İ" becomes two characters), so every character is
- * lowercased on its own and remembers which original character it came from.
- */
 export function findCaseInsensitive(haystack: string, needle: string): { start: number; length: number } | null {
+  const nativeLower = needle.toLowerCase();
+  if (nativeLower.length === needle.length && nativeLower !== "") {
+    const hay = haystack.toLowerCase();
+    if (hay.length === haystack.length) {
+      const at = hay.indexOf(nativeLower);
+      if (at < 0) return null;
+      const pairsBefore = (end: number) => {
+        let n = 0;
+        for (let i = 0; i < end; i++) {
+          const c = haystack.charCodeAt(i);
+          if (c >= 0xd800 && c <= 0xdbff) n++;
+        }
+        return n;
+      };
+      const start = at - pairsBefore(at);
+      const length = nativeLower.length - (pairsBefore(at + nativeLower.length) - pairsBefore(at));
+      return { start, length };
+    }
+  }
   const lower = (text: string) => {
     const chars: string[] = [];
     const origin: number[] = [];
@@ -95,18 +100,15 @@ export class PageIndexStore {
     return this.pages.length;
   }
 
-  /** Records one page, replacing any earlier capture of the same address. */
   record(url: string, title: string, text: string): void {
-    const kept = Array.from(text).slice(0, MAX_TEXT_CHARS).join("");
+    const kept = Array.from(text.slice(0, MAX_TEXT_CHARS * 2)).slice(0, MAX_TEXT_CHARS).join("");
     if (kept.trim() === "") return;
     this.pages = this.pages.filter((p) => p.url !== url);
     this.pages.push({ url, title: clampTitle(title), text: kept, indexedAt: Date.now() });
     if (this.pages.length > MAX_PAGES) this.pages.splice(0, this.pages.length - MAX_PAGES);
-    // Written in bursts: this fires on every page load and the file is megabytes.
     writeJsonDeferred(this.file, this.pages);
   }
 
-  /** Most recently indexed first. */
   search(query: string, limit: number): PageTextHit[] {
     const needle = query.trim();
     if (needle === "") return [];
@@ -119,13 +121,11 @@ export class PageIndexStore {
     return hits;
   }
 
-  /** Emptied whenever history is cleared: a cleared history that kept every page's text would be a lie. */
   clear(): void {
     this.pages = [];
     this.saveNow();
   }
 
-  /** Drops every capture made at or after `sinceMs`. */
   clearSince(sinceMs: number): void {
     const before = this.pages.length;
     this.pages = this.pages.filter((p) => p.indexedAt < sinceMs);
@@ -138,14 +138,12 @@ export class PageIndexStore {
     if (this.pages.length !== before) this.saveNow();
   }
 
-  /** Keeps only the captures of pages in `urls`: what is left of history after a partial sweep. */
   retainUrls(urls: ReadonlySet<string>): void {
     const before = this.pages.length;
     this.pages = this.pages.filter((p) => urls.has(p.url));
     if (this.pages.length !== before) this.saveNow();
   }
 
-  /** Removals go to disk at once, and a queued write must not bring the removed text back. */
   private saveNow(): void {
     cancelDeferred(this.file);
     writeAtomic(this.file, JSON.stringify(this.pages));

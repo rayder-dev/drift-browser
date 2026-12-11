@@ -16,16 +16,10 @@ interface ThemePickerProps {
   setSelection: (next: ThemeSelection) => void;
   customColors: CustomColors;
   setCustomColors: (next: Partial<CustomColors>) => void;
-  /** The reader's own colours, kept apart from the presets (see useTheme). */
   ownColors?: CustomColors;
-  /** Called after a finished choice (a card, not a colour being dragged) —
-   * the toolbar menu closes itself here, the settings page does nothing. */
   onPicked?: () => void;
 }
 
-/** A miniature of the browser in a theme's colours: a tab strip, a toolbar
- * line, a line of text and an accent pill. Read at a glance, which a single
- * colour dot never was. */
 function Preview({ colors }: { colors: Required<CustomColors> }) {
   const strip = `color-mix(in srgb, ${colors.panel} 86%, ${colors.text} 14%)`;
   return (
@@ -42,12 +36,6 @@ function Preview({ colors }: { colors: Required<CustomColors> }) {
   );
 }
 
-/**
- * Theme choice as a grid of ready-made themes — Light, Dark and ten curated
- * palettes — with free colour picking tucked under "Your own colours" for
- * whoever wants it. Shared by the toolbar's theme menu and Settings, so the
- * two can never offer different things.
- */
 export function ThemePicker({ selection, setSelection, customColors, setCustomColors, ownColors, onPicked }: ThemePickerProps) {
   const activePreset = selection === "custom" ? matchPreset(customColors) : null;
   const ownColours = selection === "custom" && !activePreset;
@@ -79,9 +67,6 @@ export function ThemePicker({ selection, setSelection, customColors, setCustomCo
       selected: activePreset?.id === preset.id,
       onPick: () => pickPreset(preset.colors),
     })),
-    // The reader's own colours as a theme of their own, selectable like any
-    // preset. Before, "own colours" were only ever an edit of whatever was
-    // selected, and choosing a preset overwrote them for good.
     {
       key: "own",
       label: t("Custom"),
@@ -125,13 +110,15 @@ export function ThemePicker({ selection, setSelection, customColors, setCustomCo
         <button
           type="button"
           className={ownColours ? `${styles.ownToggle} ${styles.ownToggleActive}` : styles.ownToggle}
-          aria-expanded={ownOpen}
+          aria-expanded={ownColours && ownOpen}
+          disabled={!ownColours}
+          title={ownColours ? undefined : t("Choose Custom to change colors")}
           onClick={() => setOwnOpen((v) => !v)}
         >
           <span>{t("Your own colours")}</span>
-          <span className={styles.chevron} data-open={ownOpen || undefined}>›</span>
+          <span className={styles.chevron} data-open={(ownColours && ownOpen) || undefined}>›</span>
         </button>
-        {ownOpen && (
+        {ownColours && ownOpen && (
           <div className={styles.ownRows}>
             {(
               [

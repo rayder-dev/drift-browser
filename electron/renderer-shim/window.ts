@@ -1,4 +1,3 @@
-// Stand-in for @tauri-apps/api/window. Only what the UI actually calls; each call is a command in electron/main/commands/window.ts.
 import { bridge, invoke } from "./core";
 import { listen, type UnlistenFn } from "./event";
 
@@ -7,15 +6,13 @@ export interface PhysicalPosition {
   y: number;
 }
 
-/** What a close handler receives; calling `preventDefault` keeps the window open. */
 export interface CloseRequestedEvent {
   preventDefault(): void;
 }
 
 class DriftWindowHandle {
-  /** The window's name: "main" for the first one, "win-N" for the rest. */
   get label(): string {
-    return bridge().label;
+    return bridge().windowLabel;
   }
   isMaximized(): Promise<boolean> {
     return invoke<boolean>("window_is_maximized");
@@ -29,12 +26,9 @@ class DriftWindowHandle {
   onResized(handler: () => void): Promise<UnlistenFn> {
     return listen("window-resized", handler);
   }
-  /**
-   * The window asks the page before it closes. The window stays open while the handler runs;
-   * once it finishes without calling `preventDefault`, the window is closed for good.
-   */
   onCloseRequested(handler: (event: CloseRequestedEvent) => void | Promise<void>): Promise<UnlistenFn> {
     return listen("window-close-requested", async () => {
+      void invoke("window_close_ack").catch(() => {});
       let prevented = false;
       await handler({ preventDefault: () => void (prevented = true) });
       if (!prevented) await invoke("window_destroy");

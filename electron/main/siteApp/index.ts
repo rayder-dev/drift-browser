@@ -1,22 +1,14 @@
-import { BaseWindow, WebContentsView, app, shell } from "electron";
+import { BaseWindow, WebContentsView, app, shell, type WebContents } from "electron";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { BrowserEngine } from "../engine/BrowserEngine";
 import { appIconPath } from "../engine/WindowManager";
 import { LAUNCH_FLAG } from "../launch/launch";
+import { externalScheme } from "../lib/externalLinks";
+import { stableExePath } from "../lib/stableExe";
 import { fetchSiteIcon, safeFileName, sameSite, titleFor } from "./icon";
 
-// Port of src-tauri/src/site_app.rs: a site in a window of its own, with no tab strip, no address bar and
-// no browser around it, and optionally a desktop shortcut that opens it directly.
-//
-// A real window rather than a tab that hides the chrome: the site gets its own taskbar button, its own
-// Alt-Tab entry and a title of its own. It can reach nothing of the browser's: it is plain web content
-// with no bridge, as any page in a tab is. Navigation away from the site's own registrable domain is
-// handed back to the browser, which is what a person expects of an app window and what stops one being
-// turned into a general-purpose browser without the address bar that would show where it had gone.
-
-/** The address a site app or shortcut can be made for: a website, nothing the browser draws itself. */
 export function websiteUrl(url: string): URL {
   let parsed: URL;
   try {
@@ -28,26 +20,46 @@ export function websiteUrl(url: string): URL {
   return parsed;
 }
 
-/** A window label unique to the whole URL, not just its host: a.b.com and a-b.com must not share one. */
 export function labelFor(url: URL): string {
   const readable = url.hostname.toLowerCase().replace(/[^a-z0-9]/g, "-");
   return `site-app-${readable}-${createHash("sha256").update(url.href).digest("hex").slice(0, 12)}`;
 }
 
+export function desktopExec(parts: string[]): string {
+  return parts.map((s) => `"${s.replace(/(["\\$`])/g, "\\$1").replace(/%/g, "%%")}"`).join(" ");
+}
+
+export type AppWindowKey = "reload" | "hard-reload" | "back" | "forward" | "close";
+
+export function appWindowKey(input: { type: string; key: string; control: boolean; meta: boolean; alt: boolean; shift: boolean }): AppWindowKey | null {
+  if (input.type !== "keyDown") return null;
+  const mod = input.control || input.meta;
+  const key = input.key.length === 1 ? input.key.toLowerCase() : input.key;
+  if (key === "F5") return mod || input.shift ? "hard-reload" : "reload";
+  if (mod && !input.alt && key === "r") return input.shift ? "hard-reload" : "reload";
+  if (input.alt && !mod && key === "ArrowLeft") return "back";
+  if (input.alt && !mod && key === "ArrowRight") return "forward";
+  if (key === "BrowserBack") return "back";
+  if (key === "BrowserForward") return "forward";
+  if (mod && !input.alt && !input.shift && key === "w") return "close";
+  return null;
+}
+
 export class SiteApps {
   private readonly windows = new Map<string, BaseWindow>();
 
-  /**
-   * `openInBrowser` receives the addresses the app window hands back; `profileDir` is where the site
-   * icons for shortcuts are kept.
-   */
   constructor(
     private readonly engine: BrowserEngine,
     private readonly profileDir: string,
     private readonly openInBrowser: (url: string) => void,
+    private readonly openExternal: (url: string, page: WebContents, parent: BaseWindow) => void = () => {},
   ) {}
 
-  /** Opens `url` in its own window and returns its label. A second request for the same site focuses the window already open. */
+  windowFor(label: string): BaseWindow | undefined {
+    const win = this.windows.get(label);
+    return win && !win.isDestroyed() ? win : undefined;
+  }
+
   open(url: URL, title?: string): string {
     const label = labelFor(url);
     const existing = this.windows.get(label);
@@ -72,8 +84,23 @@ export class SiteApps {
       this.windows.delete(label);
       if (!wc.isDestroyed()) wc.close();
     });
+    wc.once("destroyed", () => {
+      if (!win.isDestroyed()) win.close();
+    });
 
-    // Another site is the browser's business; so is every address that is not a web page.
+    wc.on("before-input-event", (e, input) => {
+      const action = appWindowKey(input);
+      if (!action) return;
+      e.preventDefault();
+      if (input.isAutoRepeat) return;
+      const history = wc.navigationHistory;
+      if (action === "reload") wc.reload();
+      else if (action === "hard-reload") wc.reloadIgnoringCache();
+      else if (action === "back" && history.canGoBack()) history.goBack();
+      else if (action === "forward" && history.canGoForward()) history.goForward();
+      else if (action === "close") win.close();
+    });
+
     const handBack = (target: string): boolean => {
       let next: URL;
       try {
@@ -81,7 +108,10 @@ export class SiteApps {
       } catch {
         return true;
       }
-      if (next.protocol !== "http:" && next.protocol !== "https:") return true;
+      if (next.protocol !== "http:" && next.protocol !== "https:") {
+        if (externalScheme(target)) this.openExternal(target, wc, win);
+        return true;
+      }
       if (sameSite(next, url)) return false;
       this.openInBrowser(next.href);
       return true;
@@ -89,12 +119,14 @@ export class SiteApps {
     wc.on("will-navigate", (e, target) => {
       if (handBack(target)) e.preventDefault();
     });
+    wc.on("will-redirect", (e, target) => {
+      if (handBack(target)) e.preventDefault();
+    });
     wc.setWindowOpenHandler(({ url: target }) => {
       if (!handBack(target)) setImmediate(() => !wc.isDestroyed() && void wc.loadURL(target));
       return { action: "deny" };
     });
 
-    // The page scripts must be in place before the first byte is read; the protocol answers only once the page has one.
     const ctx = { tabId: label, incognito: false, windowId: label };
     void wc
       .loadURL("about:blank")
@@ -106,20 +138,17 @@ export class SiteApps {
     return label;
   }
 
-  /** Puts a shortcut to `url` on the desktop, wearing the site's icon when one can be had. Returns the file written. */
   async createShortcut(url: URL, title: string): Promise<string> {
     const label = labelFor(url);
     const icon = await fetchSiteIcon(url, path.join(this.profileDir, "site-app-icons"), label, this.engine.sessions.get({ kind: "regular" }).getUserAgent());
     const desktop = app.getPath("desktop");
-    // The title is the page's own: it must not replace a shortcut that is already on the desktop (a site
-    // called "Google Chrome" would overwrite the real one). Numbered instead, as downloads are.
     const ext = process.platform === "win32" ? ".lnk" : ".desktop";
     const base = safeFileName(title);
     let file = path.join(desktop, `${base}${ext}`);
     for (let n = 1; fs.existsSync(file) && n < 1000; n++) file = path.join(desktop, `${base} (${n})${ext}`);
 
-    const exe = process.execPath;
-    // Unpackaged, the executable is the engine itself and has to be told which app to run.
+    const exe = stableExePath();
+    if (!exe) throw new Error("Drift is running from a temporary folder, so a shortcut would stop working. Install Drift or move its folder first.");
     const args = [...(app.isPackaged ? [] : [app.getAppPath()]), `${LAUNCH_FLAG}${url.href}`];
     const description = `${title} – opened as an app in Drift`;
     if (process.platform === "win32") {
@@ -130,11 +159,11 @@ export class SiteApps {
         icon: icon ?? exe,
         iconIndex: 0,
         cwd: path.dirname(exe),
+        appUserModelId: "app.drift.browser",
       });
       if (!ok) throw new Error("Couldn’t write the shortcut to the desktop");
     } else if (process.platform === "linux") {
-      const quote = (s: string) => `"${s.replace(/(["\\$`])/g, "\\$1")}"`;
-      const entry = ["[Desktop Entry]", "Type=Application", `Name=${title.replace(/[\r\n]/g, " ")}`, `Comment=${description.replace(/[\r\n]/g, " ")}`, `Exec=${[exe, ...args].map(quote).join(" ")}`, `Icon=${icon ?? app.getName().toLowerCase()}`, "Terminal=false", "Categories=Network;WebBrowser;"].join("\n");
+      const entry = ["[Desktop Entry]", "Type=Application", `Name=${title.replace(/[\r\n]/g, " ")}`, `Comment=${description.replace(/[\r\n]/g, " ")}`, `Exec=${desktopExec([exe, ...args])}`, `Icon=${icon ?? app.getName().toLowerCase()}`, "Terminal=false", "Categories=Network;WebBrowser;"].join("\n");
       fs.writeFileSync(file, entry, { mode: 0o755 });
     } else {
       throw new Error("Desktop shortcuts are only implemented on Windows and Linux.");

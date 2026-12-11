@@ -1,7 +1,3 @@
-// Source maps (version 3): what lets the Sources pane show and debug the
-// code as it was written — `src/App.tsx` — rather than the bundle the page
-// runs. https://sourcemaps.info/spec.html
-
 interface Segment {
   genColumn: number;
   source: number;
@@ -23,7 +19,6 @@ interface RawMap {
 const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const BASE64_VALUE = new Map([...BASE64].map((c, i) => [c, i]));
 
-/** Decodes one segment's base64 VLQ fields. */
 export function decodeVlq(segment: string): number[] {
   const values: number[] = [];
   let value = 0;
@@ -52,10 +47,8 @@ function resolveUrl(source: string, base: string): string {
 }
 
 export class SourceMap {
-  /** Absolute URLs of the original sources. */
   readonly sources: string[] = [];
   readonly sourcesContent: (string | null)[] = [];
-  /** Segments per generated line, ordered by column. */
   private lines: Segment[][] = [];
 
   constructor(raw: RawMap | string, readonly mapUrl: string) {
@@ -95,7 +88,6 @@ export class SourceMap {
     });
   }
 
-  /** Where a generated position came from. */
   originalPosition(line: number, column: number): { source: number; line: number; column: number } | null {
     const segments = this.lines[line];
     if (!segments || segments.length === 0) return null;
@@ -108,9 +100,6 @@ export class SourceMap {
     return { source: found.source, line: found.line, column: found.column };
   }
 
-  /** The first generated position for an original line — where a
-   * breakpoint on that line goes. Looks a few lines further down when the
-   * line itself produced no code (a blank line, a lone brace). */
   generatedPosition(source: number, line: number): { line: number; column: number } | null {
     for (let wanted = line; wanted < line + 20; wanted++) {
       let best: { line: number; column: number; originalColumn: number } | null = null;
@@ -129,7 +118,6 @@ export class SourceMap {
     return null;
   }
 
-  /** Original lines that produced any code: where breakpoints can go. */
   mappedLines(source: number): Set<number> {
     const lines = new Set<number>();
     for (const segments of this.lines) {
@@ -140,7 +128,6 @@ export class SourceMap {
   }
 }
 
-/** The source map a script or stylesheet points at, as an absolute URL. */
 export function sourceMapUrlOf(sourceMapURL: string, scriptUrl: string): string | null {
   if (!sourceMapURL) return null;
   if (sourceMapURL.startsWith("data:")) return sourceMapURL;
@@ -151,7 +138,6 @@ export function sourceMapUrlOf(sourceMapURL: string, scriptUrl: string): string 
   }
 }
 
-/** The text of a `data:` URL. */
 export function decodeDataUrl(url: string): string {
   const comma = url.indexOf(",");
   const meta = url.slice(5, comma);

@@ -2,7 +2,6 @@ import { CHANGELOG, groupByDay } from "../../lib/changelog";
 import { getUiLanguage, t } from "../../i18n";
 import styles from "./WhatsNew.module.css";
 
-/** The date of one release, written the way the interface's language writes it. */
 function formatDate(iso: string): string {
   const parsed = new Date(`${iso}T12:00:00`);
   if (Number.isNaN(parsed.getTime())) return iso;
@@ -13,11 +12,6 @@ function formatDate(iso: string): string {
   });
 }
 
-/**
- * What has been added to the browser, newest first. A page of its own in the
- * settings rather than anything that opens by itself: it is there for whoever
- * wants to look.
- */
 export function WhatsNew() {
   return (
     <div className={styles.list}>

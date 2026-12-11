@@ -6,10 +6,6 @@
   height: 26px;
   flex-shrink: 0;
   border: none;
-  /* Both matter once a picture can live in here: any inherited button
-     padding insets the image and lets the coloured background show around it
-     as a ring, and without `overflow` a square photo pokes out of the
-     circle at the corners. */
   padding: 0;
   overflow: hidden;
   border-radius: 50%;
@@ -19,8 +15,6 @@
   transition: var(--transition-theme);
 }
 
-/* The picture fills the circle: `cover` rather than `contain` because a
-   letterboxed avatar in a 26-pixel circle reads as a mistake. */
 .avatarImage {
   width: 100%;
   height: 100%;

@@ -2,6 +2,35 @@
 import { describe, expect, it } from "vitest";
 import { exportNetscape, parseNetscape } from "./netscape";
 
+describe("netscape bookmark file, files from other exporters", () => {
+  it("joins an anchor whose title is wrapped onto further lines", () => {
+    const html = `<DT><A HREF="https://a.example/" ADD_DATE="1700000000">A long\n wrapped title</A>\n<DT><A HREF="https://b.example/">B</A>`;
+    const entries = parseNetscape(html);
+    expect(entries.map((e) => e.url)).toEqual(["https://a.example/", "https://b.example/"]);
+    expect(entries[0].title).toBe("A long wrapped title");
+  });
+
+  it("reads single-quoted and bare attributes and numeric entities", () => {
+    const html = `<DT><A HREF='https://a.example/x?y=1&amp;z=2' ADD_DATE=1700000000>It&#39;s &#x41; test&nbsp;page</A>`;
+    const [entry] = parseNetscape(html);
+    expect(entry.url).toBe("https://a.example/x?y=1&z=2");
+    expect(entry.title).toBe("It's A test page");
+    expect(entry.addDate).toBe(1_700_000_000);
+  });
+  it("decodes each entity once: what a numeric one gives is not decoded again", () => {
+    const [entry] = parseNetscape(`<DT><A HREF="https://a.example/?q=&#38;amp;">How to write &#38;lt; and &amp;amp; &LT;b&GT;</A>`);
+    expect(entry.title).toBe("How to write &lt; and &amp; <b>");
+    expect(entry.url).toBe("https://a.example/?q=&amp;");
+  });
+  it("brings milliseconds and microseconds to seconds, and drops a date that makes no sense", () => {
+    const at = (value: string) => parseNetscape(`<A HREF="https://a.example/" ADD_DATE="${value}">t</A>`)[0].addDate;
+    expect(at("1700000000000")).toBe(1_700_000_000);
+    expect(at("1700000000000000")).toBe(1_700_000_000);
+    expect(at("-5")).toBeNull();
+    expect(at("99999999999999999999")).toBeNull();
+  });
+});
+
 describe("netscape bookmark file", () => {
   it("parses a Chrome-style export", () => {
     const e = parseNetscape('<DL><p>\n    <DT><A HREF="https://example.com/a" ADD_DATE="1700000000">Example</A>\n</DL><p>');
@@ -20,11 +49,17 @@ describe("netscape bookmark file", () => {
     const [e] = parseNetscape('<DT><A HREF="https://example.com/?q=1>2" ADD_DATE="42">Title</A>');
     expect(e).toEqual({ url: "https://example.com/?q=1>2", title: "Title", addDate: 42 });
   });
-  it("a later anchor on the same line does not donate its attributes", () => {
+  it("every anchor of a line is read, each with its own attributes and none from its neighbour", () => {
     const e = parseNetscape('<DT><A HREF="https://a.test/">A</A> <A HREF="https://b.test/" ADD_DATE="99">B</A>');
-    expect(e).toHaveLength(1);
+    expect(e).toHaveLength(2);
     expect(e[0].url).toBe("https://a.test/");
     expect(e[0].addDate).toBeNull();
+    expect(e[1].url).toBe("https://b.test/");
+    expect(e[1].addDate).toBe(99);
+  });
+  it("a file written all on one line, and anchors opened with a tab or a line break, are read whole", () => {
+    const oneLine = '<DL><DT><A HREF="https://a.test/">A</A><DT><A\tHREF="https://b.test/">B</A><DT><a href="https://c.test/">C</a></DL>';
+    expect(parseNetscape(oneLine).map((x) => x.url)).toEqual(["https://a.test/", "https://b.test/", "https://c.test/"]);
   });
   it("an empty title falls back to the address, and lines without an address are skipped", () => {
     expect(parseNetscape('<DT><A HREF="https://a.test/"></A>')[0].title).toBe("https://a.test/");

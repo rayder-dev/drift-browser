@@ -1,20 +1,27 @@
-// Port of src-tauri/src/bookmarks/netscape.rs: the "Netscape bookmark file" every browser exports and
-// imports (HTML, one <A HREF> per line). Used for bookmarks and, with visit times, for history.
-
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const unescapeHtml = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+const codePoint = (n: number) => (Number.isInteger(n) && n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : "");
+const NAMED: Record<string, string> = { nbsp: " ", lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };
+const unescapeHtml = (s: string) =>
+  s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(nbsp|lt|gt|quot|apos|amp));/gi, (whole, hex?: string, dec?: string, name?: string) => {
+    if (hex !== undefined) return codePoint(parseInt(hex, 16));
+    if (dec !== undefined) return codePoint(Number(dec));
+    return NAMED[(name ?? "").toLowerCase()] ?? whole;
+  });
 
-/** Lower-cases ASCII only, so positions in the lowered copy are positions in the original. */
+function sensibleSeconds(n: number): number | null {
+  let seconds = n;
+  for (let i = 0; i < 2 && seconds > 4_102_444_800; i++) seconds = Math.floor(seconds / 1000);
+  return seconds > 0 && seconds <= 4_102_444_800 ? seconds : null;
+}
+
 const asciiLower = (s: string) => s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
 
 export interface NetscapeEntry {
   url: string;
   title: string;
-  /** Seconds since the epoch, when the file says. */
   addDate: number | null;
 }
 
-/** The file for `(url, title, time in ms)` entries. */
 export function exportNetscape(title: string, entries: Iterable<readonly [url: string, title: string, timestampMs: number]>): string {
   const t = escapeHtml(title);
   let out = `<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>${t}</TITLE>\n<H1>${t}</H1>\n<DL><p>\n`;
@@ -24,7 +31,6 @@ export function exportNetscape(title: string, entries: Iterable<readonly [url: s
   return `${out}</DL><p>\n`;
 }
 
-/** Where the opening tag ends: the first `>` outside quotes. */
 function tagEnd(tag: string): number {
   let quote: string | null = null;
   for (let i = 0; i < tag.length; i++) {
@@ -36,41 +42,71 @@ function tagEnd(tag: string): number {
   return -1;
 }
 
-/** One entry per line that holds an anchor with an address; the format has one anchor a line. */
+const OPENING = /<a\s/;
+
+function anchorLines(html: string): string[] {
+  const lines = html.split(/\r?\n/);
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i];
+    if (OPENING.test(asciiLower(line)) && !asciiLower(line).includes("</a>")) {
+      let joined = line;
+      for (let j = i + 1; j < lines.length && j <= i + 5; j++) {
+        const next = asciiLower(lines[j]);
+        if (/<(a|dt|dd|dl|h3)[\s>]/.test(next)) break;
+        joined += ` ${lines[j].trim()}`;
+        if (next.includes("</a>")) {
+          line = joined;
+          i = j;
+          break;
+        }
+      }
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+const MAX_ENTRIES = 200_000;
+
+function parseAnchor(rest: string): { entry: NetscapeEntry; reach: number } | null {
+  const end = tagEnd(rest);
+  if (end < 0) return null;
+  const tag = rest.slice(0, end);
+
+  const attribute = (name: string): string | null => {
+    const m = new RegExp(`(?:^|[\\s<])${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>"']+))`, "i").exec(tag);
+    return m ? (m[1] ?? m[2] ?? m[3] ?? null) : null;
+  };
+  const url = attribute("href");
+  if (url === null || url === "") return null;
+
+  let addDate: number | null = null;
+  const dateText = attribute("add_date");
+  if (dateText !== null && /^-?\d+$/.test(dateText)) addDate = sensibleSeconds(Number(dateText));
+
+  const afterTag = rest.slice(end + 1);
+  const close = asciiLower(afterTag).indexOf("</a>");
+  const titleRaw = close >= 0 ? afterTag.slice(0, close) : afterTag;
+  const title = unescapeHtml(titleRaw.trim());
+  const fixedUrl = unescapeHtml(url);
+  return { entry: { url: fixedUrl, title: title === "" ? fixedUrl : title, addDate }, reach: end + 1 + (close >= 0 ? close + 4 : afterTag.length) };
+}
+
 export function parseNetscape(html: string): NetscapeEntry[] {
   const result: NetscapeEntry[] = [];
-  for (const line of html.split(/\r?\n/)) {
+  const opening = new RegExp(OPENING.source, "g");
+  for (const line of anchorLines(html)) {
     const lower = asciiLower(line);
-    const anchor = lower.indexOf("<a ");
-    if (anchor < 0) continue;
-    const rest = line.slice(anchor);
-    const end = tagEnd(rest);
-    if (end < 0) continue;
-    const tag = rest.slice(0, end);
-    const tagLower = lower.slice(anchor, anchor + end);
-
-    const hrefAt = tagLower.indexOf('href="');
-    if (hrefAt < 0) continue;
-    const afterHref = tag.slice(hrefAt + 6);
-    const hrefEnd = afterHref.indexOf('"');
-    if (hrefEnd < 0) continue;
-    const url = afterHref.slice(0, hrefEnd);
-    if (url === "") continue;
-
-    let addDate: number | null = null;
-    const dateAt = tagLower.indexOf('add_date="');
-    if (dateAt >= 0) {
-      const after = tag.slice(dateAt + 10);
-      const close = after.indexOf('"');
-      if (close >= 0 && /^-?\d+$/.test(after.slice(0, close))) addDate = Number(after.slice(0, close));
+    opening.lastIndex = 0;
+    let found: RegExpExecArray | null;
+    while ((found = opening.exec(lower)) !== null) {
+      if (result.length >= MAX_ENTRIES) return result;
+      const parsed = parseAnchor(line.slice(found.index));
+      if (!parsed) continue;
+      result.push(parsed.entry);
+      opening.lastIndex = found.index + parsed.reach;
     }
-
-    const afterTag = rest.slice(end + 1);
-    const close = asciiLower(afterTag).indexOf("</a>");
-    const titleRaw = close >= 0 ? afterTag.slice(0, close) : afterTag;
-    const title = unescapeHtml(titleRaw.trim());
-    const fixedUrl = unescapeHtml(url);
-    result.push({ url: fixedUrl, title: title === "" ? fixedUrl : title, addDate });
   }
   return result;
 }

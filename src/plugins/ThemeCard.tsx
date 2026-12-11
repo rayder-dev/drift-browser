@@ -1,13 +1,11 @@
 import { useEffect, useState } from "react";
 import { Check, Trash2 } from "lucide-react";
-import { getThemePreview, ThemeInfo } from "../lib/tauriApi";
+import { getThemePreview, ThemeInfo } from "../lib/ipcApi";
 import { localized } from "../lib/themePacks";
 import { getUiLanguage, t, useT } from "../i18n";
 import card from "./PluginCard.module.css";
 import styles from "./ThemeCard.module.css";
 
-/** One installed theme: a picture of it, its colours, what moves in it, and
- * the two things a person does with it. */
 export function ThemeCard({
   theme,
   active,

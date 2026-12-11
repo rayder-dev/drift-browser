@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "../lib/events";
 import { Check, ChevronDown, ChevronRight, Cookie, Pencil, Trash2, X } from "lucide-react";
 import {
@@ -11,7 +11,7 @@ import {
   saveSiteCookie,
   SiteCookie,
   SiteData,
-} from "../lib/tauriApi";
+} from "../lib/ipcApi";
 import styles from "./SitePermissionsPage.module.css";
 import { getUiLanguage, t, tn, fixed1 } from "../i18n";
 
@@ -21,27 +21,19 @@ function formatBytes(bytes: number): string {
   return `${fixed1(bytes / (1024 * 1024))} ${t("MB")}`;
 }
 
-/** A session cookie has no date to show; a dated one is shown as a date, not
- * a countdown, because "expires 12 Aug 2027" is checkable and "in 2 years"
- * is not. */
 function formatExpiry(cookie: SiteCookie): string {
   if (cookie.expires === null) return t("until the browser closes");
   return new Date(cookie.expires * 1000).toLocaleDateString(getUiLanguage());
 }
 
-/** Cookie values are frequently a kilobyte of opaque token. Enough is shown
- * to recognise one; the rest is behind the row's own title attribute. */
 function truncate(value: string, max = 72): string {
   return value.length > max ? `${value.slice(0, max)}…` : value;
 }
 
 
-/** The form's own shape: dates are edited as `yyyy-mm-dd`, not epoch
- * seconds, and an empty string means "session cookie". */
 interface CookieDraft {
   name: string;
   value: string;
-  /** Kept verbatim, leading dot and all — see `saveSiteCookie`. */
   domain: string;
   path: string;
   expiresDate: string;
@@ -55,8 +47,6 @@ function draftFrom(cookie: SiteCookie | null): CookieDraft {
     value: cookie?.value ?? "",
     domain: cookie?.domain ?? "",
     path: cookie?.path ?? "/",
-    // `toISOString` is UTC and the input wants a local date; near midnight
-    // the two disagree by a day, which would silently move an expiry.
     expiresDate:
       cookie?.expires != null
         ? new Date(cookie.expires * 1000).toLocaleDateString("sv-SE")
@@ -66,13 +56,6 @@ function draftFrom(cookie: SiteCookie | null): CookieDraft {
   };
 }
 
-/** Editing or adding one cookie.
- *
- * Name, domain and path together are the store's identity for a cookie, so
- * changing the name or the path of an existing one *creates* a second rather
- * than renaming the first. The old one is removed explicitly for that reason
- * — without it, editing a name would quietly leave both behind.
- */
 function CookieEditor({
   host,
   original,
@@ -85,8 +68,6 @@ function CookieEditor({
   onCancel: () => void;
 }) {
   const [draft, setDraft] = useState<CookieDraft>(() =>
-    // A new cookie has no domain of its own yet; the site being expanded is
-    // the only sensible default.
     original ? draftFrom(original) : { ...draftFrom(null), domain: host },
   );
   const [error, setError] = useState<string | null>(null);
@@ -95,7 +76,6 @@ function CookieEditor({
   function save() {
     setSaving(true);
     setError(null);
-    // Local midnight, matching how the date was rendered above.
     const expires = draft.expiresDate
       ? new Date(`${draft.expiresDate}T00:00:00`).getTime() / 1000
       : null;
@@ -110,16 +90,13 @@ function CookieEditor({
       httpOnly: draft.httpOnly,
     })
       .then(async () => {
-        // Name, domain and path together are the store's identity for a
-        // cookie, so changing any of them writes a second one rather than
-        // editing the first — the original has to go explicitly.
         const identityChanged =
           original &&
           (original.name !== draft.name.trim() ||
             original.path !== draft.path.trim() ||
             original.domain !== (draft.domain.trim() || host));
         if (identityChanged) {
-          await deleteSiteCookie(host, original.name, original.path).catch(() => false);
+          await deleteSiteCookie(host, original.name, original.path, original.domain).catch(() => false);
         }
         onDone();
       })
@@ -209,27 +186,14 @@ function CookieEditor({
   );
 }
 
-/**
- * What sites have stored, per site.
- *
- * The list is cookies — the one kind of site data WebView2 exposes to the
- * browser around it (see commands/site_data.rs). Everything else a site
- * keeps is deliberately *not* folded into the same number: a "storage" total
- * that is really only cookies would be a figure nobody could act on. The
- * rest is offered where it can actually be had, per site, from a tab that
- * has the site open.
- */
 export function SiteDataSection() {
   const [sites, setSites] = useState<SiteData[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [filter, setFilter] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [cookies, setCookies] = useState<SiteCookie[]>([]);
-  // The cookie being edited, keyed by its identity triple, or "new" when
-  // adding one. Null when nothing is open.
+  const cookieRequest = useRef(0);
   const [editing, setEditing] = useState<string | null>(null);
-  // host -> bytes reported by the page itself, or null when it answered
-  // "can't tell". Absent entirely = no tab has that site open.
   const [estimates, setEstimates] = useState<Record<string, number | null>>({});
 
   const refresh = useCallback(() => {
@@ -260,25 +224,19 @@ export function SiteDataSection() {
     }
     setExpanded(host);
     setCookies([]);
-    void listSiteCookies(host).then(setCookies);
-    // Only worth asking while a row is open: it evals in the page, and the
-    // answer is only shown here.
+    const mine = ++cookieRequest.current;
+    void listSiteCookies(host).then((list) => {
+      if (mine === cookieRequest.current) setCookies(list);
+    });
     void requestSiteStorageEstimate(host);
   }
 
   const [clearing, setClearing] = useState<string | null>(null);
 
-  /** The other half of "clear this site": cookies go through the host API,
-   * everything else has to be emptied by the page itself. Kept as its own
-   * button rather than folded into Clear, because this one only works while
-   * the site is open and silently doing half the job would be worse than
-   * offering the half that works. */
   async function clearStorage(host: string) {
     setClearing(host);
     try {
       await requestSiteStorageClear(host);
-      // The page reports its own remaining usage back through the estimate
-      // path, which the listener above picks up — nothing to assume here.
     } catch {
       setEstimates((prev) => ({ ...prev, [host]: null }));
     } finally {
@@ -287,10 +245,6 @@ export function SiteDataSection() {
   }
 
   async function clear(host: string) {
-    // Waits for the count rather than firing and re-reading: deletion runs
-    // in the cookie store's own callback, so a list re-read straight after
-    // the call returned would show the cookies still there and look like
-    // the button had done nothing.
     try {
       await clearSiteCookies(host);
     } catch (e) {
@@ -324,7 +278,7 @@ export function SiteDataSection() {
       {loaded && sites.length > 0 && (
         <>
           <div className={styles.sectionNote}>
-            {t("{0} from {1}", { 0: tn(totals.cookies, "{n} cookie", "{n} cookies"), 1: tn(sites.length, "{n} site", "{n} sites") })}, {formatBytes(totals.bytes)}{" "}{t("in all. Local storage and databases are not in that figure: they are only reachable from inside a site, so open a row to measure or clear them from the tab that has it open.")}
+            {t("{0} from {1}", { 0: tn(totals.cookies, "{n} cookie", "{n} cookies"), 1: tn(sites.length, "{n} site", "{n} sites") })}, {formatBytes(totals.bytes)}{" "}{t("in all. Local storage and databases are not in that figure: open a row to measure or clear them.")}
           </div>
           <input
             className={styles.filterInput}
@@ -338,7 +292,7 @@ export function SiteDataSection() {
 
       {loaded && sites.length === 0 && (
         <div className={styles.empty}>
-          {t("No site has stored a cookie yet – or no tab is open, which is what this list has to read them through.")}
+          {t("No site has stored a cookie yet.")}
         </div>
       )}
 
@@ -380,13 +334,12 @@ export function SiteDataSection() {
                 <div className={styles.cookieList}>
                   <div className={styles.sectionNote} style={{ margin: "0 0 8px" }}>
                     {estimate === undefined
-                      ? t("Local storage and databases: open the site in a tab to measure or clear them.")
+                      ? t("Local storage and databases: measuring…")
                       : estimate === null
-                        ? t("Local storage and databases: the page could not measure them.")
-                        : t("Local storage and databases: about {0} (as the page reports it).", { 0: formatBytes(estimate) })}
+                        ? t("Local storage and databases: could not be measured.")
+                        : t("Local storage and databases: about {0}.", { 0: formatBytes(estimate) })}
                   </div>
-                  {estimate !== undefined && (
-                    <button
+                  <button
                       type="button"
                       className={styles.resetButton}
                       style={{ alignSelf: "flex-start", margin: "0 0 8px" }}
@@ -396,18 +349,12 @@ export function SiteDataSection() {
                       <Trash2 size={12} strokeWidth={2.25} />
                       {clearing === site.host ? t("Clearing…") : t("Clear local storage & databases")}
                     </button>
-                  )}
                   {cookies.length === 0 ? (
                     <div className={styles.empty} style={{ padding: "6px 0" }}>
                       {t("Reading…")}
                     </div>
                   ) : (
                     cookies.map((cookie) => {
-                      // NUL-joined, not concatenated: a cookie path may contain
-                      // ordinary characters (unlike name/domain), so joining with
-                      // a plain separator could still let a name/path boundary
-                      // shift into a collision. A byte that cannot appear in any
-                      // of the three fields is what actually rules that out.
                       const key = [cookie.name, cookie.domain, cookie.path].join(String.fromCharCode(0));
                       if (editing === key) {
                         return (
@@ -450,7 +397,7 @@ export function SiteDataSection() {
                               title={t("Delete this cookie")}
                               aria-label={t("Delete cookie {0}", { 0: cookie.name })}
                               onClick={() => {
-                                void deleteSiteCookie(site.host, cookie.name, cookie.path).then(() => {
+                                void deleteSiteCookie(site.host, cookie.name, cookie.path, cookie.domain).then(() => {
                                   void listSiteCookies(site.host).then(setCookies);
                                   refresh();
                                 });

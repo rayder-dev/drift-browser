@@ -72,4 +72,18 @@ describe("importing from another browser", () => {
     expect(visits.find((v) => v.url === "http://b.test/")?.title).toBe("");
     expect(fs.readdirSync(os.tmpdir()).some((f) => f.startsWith(`drift-history-import-${process.pid}`))).toBe(false);
   });
+  it("also reads visits that are still only in the write-ahead log of a running browser", () => {
+    fs.mkdirSync(path.join(dir, "Default"));
+    const db = new DatabaseSync(path.join(dir, "Default", "History"));
+    db.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT); CREATE TABLE visits (id INTEGER PRIMARY KEY, url INTEGER, visit_time INTEGER);");
+    const webkitMicros = BigInt(Date.UTC(2024, 0, 2) + 11_644_473_600_000) * 1000n;
+    db.prepare("INSERT INTO urls VALUES (1, 'https://fresh.test/', 'Fresh')").run();
+    db.prepare("INSERT INTO visits (url, visit_time) VALUES (1, ?)").run(webkitMicros);
+    try {
+      expect(readHistory("chrome", dir).map((v) => v.url)).toEqual(["https://fresh.test/"]);
+      expect(fs.readdirSync(os.tmpdir()).some((f) => f.startsWith(`drift-history-import-${process.pid}`))).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
 });

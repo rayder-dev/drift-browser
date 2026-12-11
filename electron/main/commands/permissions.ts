@@ -8,7 +8,6 @@ function kind(v: unknown): PermissionKind {
   return v;
 }
 
-/** What the site permissions panel and the permission prompt call. Port of commands/permissions.rs. */
 export function registerPermissionCommands(engine: BrowserEngine, store: PermissionsStore, manager: PermissionManager): void {
   const from = ["chrome", "overlay", "internal"] as const;
   const origin = (raw: unknown) => str(record(raw).origin, 2048);
@@ -25,9 +24,11 @@ export function registerPermissionCommands(engine: BrowserEngine, store: Permiss
     validate: (raw) => {
       const value = record(raw).value;
       if (!isValue(value)) throw new Error("unknown permission value");
-      return { origin: origin(raw), kind: kind(record(raw).kind), value };
+      const tabId = record(raw).tabId;
+      return { origin: origin(raw), kind: kind(record(raw).kind), value, tabId: tabId === undefined || tabId === null ? undefined : str(tabId, 64) };
     },
     handler: (a) => {
+      if (a.tabId !== undefined && engine.tabs.get(a.tabId)?.incognito) throw new Error("site permissions are not kept for a private tab");
       store.set(a.origin, a.kind, a.value);
       changed();
     },
@@ -54,7 +55,6 @@ export function registerPermissionCommands(engine: BrowserEngine, store: Permiss
     },
   });
 
-  // The prompt panel's answer. "Remember" is ignored for a private tab, which never stores anything.
   engine.commands.register("respond_to_permission", {
     allow: ["overlay", "chrome"],
     validate: (raw) => ({ requestId: str(record(raw).requestId, 32), allow: bool(record(raw).allow), remember: bool(record(raw).remember) }),
@@ -63,7 +63,6 @@ export function registerPermissionCommands(engine: BrowserEngine, store: Permiss
     },
   });
 
-  // "Clear cookies for this site" in the site panel.
   engine.commands.register("clear_site_data", {
     allow: from,
     validate: (raw) => ({ origin: origin(raw) }),

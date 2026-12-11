@@ -10,8 +10,6 @@ export interface GutterMark {
 }
 
 const LINE_HEIGHT = 18;
-/** Lines longer than this are shown without colour: a 500 kB minified line
- * as tens of thousands of spans would stall the panel. */
 const MAX_HIGHLIGHTED_LINE = 20_000;
 
 const TOKEN_CLASS: Partial<Record<TokenKind, string>> = {
@@ -69,8 +67,6 @@ function renderLine(tokens: Token[], pattern: RegExp | null, lineIndex: number):
   });
 }
 
-/** Read-only code with line numbers, optional breakpoint gutter, the
- * paused line and search matches. Only the lines in view are rendered. */
 export function CodeView({
   text,
   language,
@@ -86,18 +82,14 @@ export function CodeView({
 }: {
   text: string;
   language: Language;
-  /** Labels for the gutter, when they are not simply 1, 2, 3… (formatted
-   * code keeps the original numbers out of it). */
   lineNumbers?: (index: number) => string;
   marks?: Map<number, GutterMark>;
   executionLine?: number;
-  /** A line to bring into view and flash. */
   reveal?: { line: number; seq: number } | null;
   search?: RegExp | null;
   onGutterClick?: (line: number, e: MouseEvent) => void;
   onGutterContextMenu?: (line: number, e: MouseEvent) => void;
   onLineContextMenu?: (line: number, e: MouseEvent) => void;
-  /** Lines no code was generated from — no breakpoint can go there. */
   dimLines?: (line: number) => boolean;
 }) {
   const lines = useMemo(() => tokenLines(text, language), [text, language]);

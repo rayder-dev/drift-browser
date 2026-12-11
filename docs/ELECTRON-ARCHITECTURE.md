@@ -125,5 +125,27 @@ you are reading. Feature porting starts in Phase 3.
 - `registerPreloadScript` for tab pages interacts with the "tab pages have no
   preload" rule: scripts injected for extensions run in an isolated world and
   talk to main through a per-extension channel, not through `window.drift`.
-- Translation (bergamot) needs its own prototype: a WASM build in a utility
-  process is the first candidate.
+- Packaging: the translation worker (`dist-electron/assets/translation/translator-worker.cjs`) is started with
+  `new Worker(path)`, so a packaged build must keep `assets/translation` outside the asar archive (`asarUnpack`).
+
+## 9. Extensions, translation, media download (ported)
+
+- **Extensions** (`electron/main/plugins`, `commands/plugins.ts`). Same `plugin.json`, `registry.json` and
+  per-plugin `storage.json` as the Rust build. Each enabled plugin has a hidden background page: a
+  `WebContentsView` that is never put in a window (so it does not keep the app open), in its own partition with
+  every request refused except `data:`, `blob:`, `about:`. Its preload (`preload/pluginBg.ts`) exposes one call,
+  `window.__DRIFT__.core.invoke`, which goes to its own IPC channel (`drift:plugin-invoke`). The plugin is named by
+  the web contents id, never by anything the page says, and every command checks the permission the plugin was
+  granted. Content scripts are run in the top frame of a matching tab after load, with a per-navigation nonce that
+  a sub-frame cannot hold. A plugin's page is served at `drift-plugin://app/<id>/<file>` into a sandboxed iframe
+  under `plugin-page.html`. Catalogue installs are checked against an Ed25519 signature (`signing.ts`).
+- **Translation** (`electron/main/translation`, `commands/translation.ts`). bergamot-translator (Marian NMT) in its
+  WebAssembly build, the one Firefox uses, in a worker thread. The models are the same Mozilla Remote Settings files
+  the native build used, in the same folder layout, so models already on disk are reused. Language detection is
+  `tinyld` plus the alphabet rules of the old `detect.rs`. Slower than the native engine (about 12 ms a paragraph
+  on a desktop CPU); the engine sits behind `TranslationEngine`, so a native addon could replace it.
+- **Media download** (`electron/main/downloads/{mediaSniffer,manifest,jobs,tools,failure}.ts`). Streams are noticed
+  from response headers (`RequestPipeline.onHeadersReceived`). A plain file is handed to Electron's own downloader
+  with the tab's cookies; HLS and DASH go through ffmpeg, then an own AES-128 segment downloader, then yt-dlp on
+  the page. DRM-protected streams are refused. ffmpeg (Windows only) and yt-dlp are fetched once and checked
+  against the checksum their release publishes.

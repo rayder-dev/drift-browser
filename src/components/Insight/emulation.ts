@@ -110,13 +110,11 @@ export const LOCATIONS: { id: string; label: string; latitude?: number; longitud
 
 export class EmulationModel {
   readonly changed = new Signal();
-  /** The device being emulated, or null when off. */
   device: Device | null = null;
   width = 400;
   height = 720;
   landscape = false;
   rendering: Rendering = { ...DEFAULT_RENDERING };
-  /** The page's own viewport before emulation, to fit devices into. */
   private viewport: { width: number; height: number } | null = null;
   private touched = new Set<string>();
 
@@ -238,7 +236,6 @@ export class EmulationModel {
     this.changed.notify();
   }
 
-  /** The calls that undo everything this model changed. */
   resetCalls(): [string, object?][] {
     const calls: [string, object?][] = [];
     const r = this.rendering;

@@ -1,6 +1,3 @@
-/* The Themes section: a grid of cards, each a picture of the theme over its
-   words. The picture's own panel colour sits behind it, so a card never flashes
-   blank while the picture arrives. */
 .card {
   display: flex;
   flex-direction: column;

@@ -1,5 +1,3 @@
-/* The panel under the chevron. Drawn by the chrome, over the page (the page is
-   cut away behind it – see ToolShelf.tsx). */
 .panel {
   position: fixed;
   z-index: 1000;
@@ -16,7 +14,6 @@
   color: var(--text-primary);
 }
 
-/* A tool carried toward the shelf. */
 .panel[data-drop] {
   border-color: var(--accent);
 }
@@ -26,13 +23,10 @@
   cursor: grab;
 }
 
-/* The translator is absent on pages it does not apply to. */
 .tool:empty {
   display: none;
 }
 
-/* A disabled button swallows pointer events, and with them the press that
-   would start a drag: the wrapper has to receive it instead. */
 .tool > button:disabled {
   pointer-events: none;
 }

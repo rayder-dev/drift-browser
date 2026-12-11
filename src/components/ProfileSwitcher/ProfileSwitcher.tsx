@@ -8,8 +8,9 @@ import {
   listProfiles,
   Profile,
   StoredImage,
-} from "../../lib/tauriApi";
+} from "../../lib/ipcApi";
 import { focusToCss } from "../../lib/imageFocus";
+import { profileName } from "../../lib/profileName";
 import { useOverlayOpen } from "../../lib/overlayState";
 import { OVERLAY_GAP_PX } from "../../lib/overlayGap";
 import styles from "./ProfileSwitcher.module.css";
@@ -17,8 +18,6 @@ import { t } from "../../i18n";
 
 const KIND = "profiles";
 const MENU_WIDTH = 240;
-// Keep in step with ProfilesPanel.tsx, which grows to fit and scrolls past
-// this many profiles. The chrome is padding, border and the "Add profile" row.
 const MAX_VISIBLE_PROFILES = 4;
 const PROFILE_ROW_HEIGHT = 32;
 const MENU_CHROME_HEIGHT = 50;
@@ -45,9 +44,6 @@ export function ProfileSwitcher() {
     refresh();
   }, []);
 
-  // Re-fetch every time the dropdown opens/closes, since creating/renaming/
-  // removing a profile happens inside ProfilesPanel.tsx — a separate
-  // document in the overlay webview — rather than here.
   useEffect(() => {
     if (!open) refresh();
   }, [open]);
@@ -69,8 +65,6 @@ export function ProfileSwitcher() {
       return;
     }
     const rect = triggerRef.current!.getBoundingClientRect();
-    // A first guess at the panel's height from the profile count; the panel
-    // itself refits to its content as soon as it renders.
     const rows = Math.min(Math.max(profiles.length, 1), MAX_VISIBLE_PROFILES);
     void showOverlay(KIND, {
       left: rect.right - MENU_WIDTH,
@@ -82,9 +76,6 @@ export function ProfileSwitcher() {
 
   const active = profiles.find((p) => p.id === activeId);
 
-  // The active profile's picture, if it has one. Re-read on
-  // "profiles-changed", which the avatar commands emit, so choosing a
-  // picture in the panel updates this button without a restart.
   const [avatar, setAvatar] = useState<StoredImage | null>(null);
   useEffect(() => {
     if (!activeId) return;
@@ -109,21 +100,13 @@ export function ProfileSwitcher() {
         className={styles.trigger}
         data-active={open ? "" : undefined}
         onClick={toggle}
-        title={active ? `Profile: ${active.name}` : t("Profile")}
-        // Dropped entirely once there is a picture: any of it left visible
-        // reads as a coloured ring drawn around the photo rather than as the
-        // profile's colour.
+        title={active ? t("Profile: {0}", { 0: profileName(active.name) }) : t("Profile")}
         style={{
           background: avatar ? "transparent" : active ? active.color : "var(--accent)",
         }}
-        // Right edge OverflowMenu.tsx anchors its widened dropdown to — see
-        // that file's toggle() for why.
         data-toolbar-anchor="profile"
       >
         {avatar ? (
-          // Framed where the user put it: in a 26-pixel circle the difference
-          // between the centre of a photograph and the face in it is the
-          // difference between a portrait and a shoulder.
           <img
             src={avatar.url}
             alt=""
@@ -131,7 +114,7 @@ export function ProfileSwitcher() {
             style={{ objectPosition: focusToCss(avatar) }}
           />
         ) : active ? (
-          initialOf(active.name)
+          initialOf(profileName(active.name))
         ) : (
           "?"
         )}
