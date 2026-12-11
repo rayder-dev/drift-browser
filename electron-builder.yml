@@ -1,6 +1,6 @@
 appId: app.drift.browser
 productName: Drift
-copyright: Drift
+copyright: Copyright (C) 2026 rayder-dev
 directories:
   output: release
   buildResources: electron/assets/icons
@@ -12,6 +12,9 @@ files:
   - "!node_modules/adblock-rs/js/{src,target}/**"
 asar: true
 npmRebuild: false
+extraFiles:
+  - from: LICENSE
+    to: LICENSE.txt
 asarUnpack:
   - "**/*.node"
 afterPack: scripts/flip-fuses.mjs

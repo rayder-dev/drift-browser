@@ -5,8 +5,8 @@
   "version": "1.0.0",
   "description": "Drift, a web browser",
   "author": {
-    "name": "Drift",
-    "email": "noreply@drift.invalid"
+    "name": "rayder-dev",
+    "url": "https://github.com/rayder-dev"
   },
   "type": "module",
   "main": "dist-electron/main.cjs",
